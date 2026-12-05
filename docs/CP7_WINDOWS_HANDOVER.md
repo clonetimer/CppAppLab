@@ -2,6 +2,8 @@
 
 更新：2026-11-27。本文区分**真实 CI 验收**、**开发候选**、**实机反馈**和**公开再分发审批**。冻结 25 个正式 W1–W9 任务、原有 C++17 合同及 CP4 既有现代教学内容；不扩大课程范围。
 
+本文件保留 CP7-G 的冻结证据。R1 新增根目录原生 `CppAppLab.exe` 的工程验收和公开发布边界见 [产品化工程计划 R1](PRODUCTIZATION_R1.md)；下方历史候选仍使用 CMD，不具有新 EXE 功能。
+
 ## 1. 已验证交付版本
 
 已验证功能基线 #102 已合并：[9ce07bd25d7a26800275ab286c10e8f95394e08b](https://github.com/clonetimer/CppAppLab/commit/9ce07bd25d7a26800275ab286c10e8f95394e08b)。以下是可追溯的、已实际验证的固定下载基线，不是未来构建的自引用哈希，也不是正式 Release。若正在使用更新候选包，以该包随附的 SHA256SUMS、BUILD-INFO.txt 及 package-manifest.json 为准。

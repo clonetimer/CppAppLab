@@ -101,7 +101,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/package_windows_native.py --root . --binary $binary --msys2-root $env:MSYS2_LOCATION --python-zip $pythonZip --acquisition-report (Join-Path $out 'acquisition-replay.json') --output $out
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Extract and exercise all five packaged native courses using bundled tools
+      - name: Exercise root EXE, relocated bundled tools, five native courses and shutdown
         shell: pwsh
         env:
           CPPAPPLAB_CI_EXCHANGE_OUTPUT: ${{ runner.temp }}/cppapplab-ci-source-exchange

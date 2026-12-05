@@ -40,7 +40,9 @@ bash scripts/start-web-workbench.sh
 
 打开本机 `http://127.0.0.1:8765/`。此入口启动时不调用 WSL、不自动安装工具或修改系统设置；W1–W4 可执行，W5–W9 教材仍可阅读，需按需进入准备好的 Ubuntu 环境。源构建入口不等于已锁定的免安装包配置；现代原生实验和工程目前仅在随包工具链配置中取得完整验收。真实文件符号链接需开发者模式或相应权限。
 
-### Windows 原生免安装 ZIP（内部 CI 候选，实际验收通过）
+### Windows 原生免安装 ZIP（内部 CI 候选）
+
+**R1 产品化目标：** 新候选 ZIP 根目录增加 `CppAppLab.exe` 原生入口，复用既有随包 Python 服务与锁定 C++ 工具链；保留 CMD 兼容入口。R1 需按当前提交重新通过 CI 才能声明 EXE 验收；下方 CP7 历史候选不包含新增 EXE。公开 Release 仍须取得项目许可与第三方再分发审查记录。见 [产品化工程计划 R1](docs/PRODUCTIZATION_R1.md)。
 
 原生 GCC 16.2.0、CMake、Ninja、GoogleTest、GDB 和官方嵌入式 Python 随包交付。下载[已验证的内部 CI 候选包](https://github.com/clonetimer/CppAppLab/actions/runs/46040159740/artifacts/15218809597)（登录并具有仓库访问权限，临时 artifact），校验内层 ZIP 的 SHA-256，完整解压到普通用户可写的英文目录（可含空格），双击包内 `Start-CppAppLab.cmd`。基础学习不需要 WSL 或另装编译工具链。中文学员目录支持已在 CI 验证；W2–W4 的真实文件符号链接仍需要相应权限。该版本通过 101 个经典合同、20 个现代对照变体和 15 个现代工程测试；源码交换实际通过 Windows 导出及 Ubuntu 22.04/24.04 各 101 项真实重验收；不迁移 PASS。没有正式 Windows Release，详见[交付手册](docs/CP7_WINDOWS_HANDOVER.md)。
 

@@ -4,7 +4,7 @@
 ## 开始学习
 
 1. 完整解压 ZIP。建议使用普通用户可写的英文目录，可含空格，例如 `D:\CppAppLab`；如果系统存在可验证的短文件名别名，程序也允许其他安装路径。用户名及学员工作区可以是中文。
-2. 双击 `Start-CppAppLab.cmd`，在本机浏览器打开网页。保持启动窗口运行，Ctrl+C 停止服务。
+2. 双击根目录 `CppAppLab.exe`，在本机浏览器打开网页。保持启动窗口运行，保存代码后按 Ctrl+C 或关闭启动窗口停止服务。旧的 `Start-CppAppLab.cmd` 兼容入口保留。
 3. 首次学习选择“继续学习”，完成 W1–W4。无需安装 WSL2、Ubuntu、MSYS2、Python、GCC、CMake、Ninja 或 GoogleTest；本候选将原生运行依赖随包交付。
 4. W5–W9 保留教材阅读，实际运行需要 Ubuntu/WSL2。CP7-E1 的 10 组 C++20/23 固定对照实验已经实际通过 20/20；CP7-E2 原有两个现代可编辑工程已通过 15/15 项固定测试，使用随包 GCC 16.2.0；独立经典知识实验仍待验收。
 
@@ -14,10 +14,10 @@
 
 ## 其他入口
 
-- `Start-CppAppLab.cmd --port 8766`：使用另一回环端口。
-- `Start-CppAppLab.cmd --verify-tools`：检查随包工具链的实际版本，并在临时目录中完成原生 C++17 头文件、链接和可执行文件运行探针；不改变学习进度。
+- `CppAppLab.exe --port 8766`：使用另一回环端口。
+- `CppAppLab.exe --verify-tools`：检查随包工具链的实际版本，并在临时目录中完成原生 C++17 头文件、链接和可执行文件运行探针；不改变学习进度。
 - `cppapplab.cmd learn`：直接使用相同的原生 CLI。
-- `Start-CppAppLab.cmd --no-browser`：只启动前台服务，手动打开终端显示的地址。
+- `CppAppLab.exe --no-browser`：只启动前台服务，手动打开终端显示的地址。
 
 学习者工作区默认位于 `%USERPROFILE%\cppapplab-work`，进度位于 `%LOCALAPPDATA%\CppAppLab\native-windows\progress`。编译缓存不含正式学习进度；更新包不会覆盖工作区及进度。
 

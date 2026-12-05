@@ -25,6 +25,7 @@ def verify_extract(archive: Path, destination: Path) -> dict:
     with zipfile.ZipFile(archive) as z:
         manifest = json.loads(z.read("package-manifest.json"))
         assert manifest["status"] == "CI_CANDIDATE_NOT_PUBLIC_RELEASE"
+        assert "CppAppLab.exe" in manifest["files"]
         assert "docs/CP7_WINDOWS_HANDOVER.md" in manifest["files"]
         assert "docs/CP7_WINDOWS_REDISTRIBUTION.md" in manifest["files"]
         assert "Native independent classic knowledge experiments are read-only." in manifest["limits"]
@@ -101,7 +102,17 @@ def verify(archive: Path) -> None:
         env["GCC_EXEC_PREFIX"] = str(base / "nonexistent-host-gcc")
         env["CPPAPPLAB_NATIVE_SYSROOT"] = str(base / "nonexistent-host-sysroot")
         python = package / "runtime/python.exe"
-        launcher = package / "start-native.py"
+        launcher = package / "CppAppLab.exe"
+        # The root executable is a genuine PE; whole-archive hashes alone do not prove launchability.
+        with launcher.open("rb") as stream:
+            assert stream.read(2) == b"MZ"
+        incomplete = base / "Incomplete learner package"
+        incomplete.mkdir()
+        shutil.copy2(launcher, incomplete / launcher.name)
+        missing = subprocess.run([str(incomplete / launcher.name), "--no-browser"],
+                                 env=env, cwd=base, stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, timeout=15)
+        assert missing.returncode != 0 and b"Incomplete package" in missing.stdout, missing.stdout
         cmd = system / "System32/cmd.exe"
 
         def batch(file: str, arguments: str, timeout: int = 90):
@@ -117,6 +128,13 @@ def verify(archive: Path) -> None:
         assert "CppAppLab Windows 原生候选包" in versions.stdout, versions.stdout
         assert "[PASS] Relocated GCC C++17 header, link and executable probe." in versions.stdout, versions.stdout
         print(versions.stdout)
+        native_versions = subprocess.run([str(launcher), "--verify-tools"],
+                                         env=env, cwd=base, stdout=subprocess.PIPE,
+                                         stderr=subprocess.STDOUT, timeout=90,
+                                         encoding="utf-8", errors="replace")
+        assert native_versions.returncode == 0, native_versions.stdout
+        assert "[PASS] Relocated GCC C++17 header, link and executable probe." in native_versions.stdout
+        print("[PASS] Root native EXE verified tools with system-only PATH and relocated cwd.")
         cli = batch("cppapplab.cmd", "--version")
         assert cli.returncode == 0 and manifest["version"] in cli.stdout, cli.stdout
         embedded_version = subprocess.check_output(
@@ -148,7 +166,7 @@ def verify(archive: Path) -> None:
                 reservation.bind(("127.0.0.1", 0))
                 port = reservation.getsockname()[1]
             url = f"http://127.0.0.1:{port}"
-            process = subprocess.Popen([str(python), str(launcher), "--no-browser",
+            process = subprocess.Popen([str(launcher), "--no-browser",
                                         "--port", str(port)],
                                        env=env, cwd=base, stdout=log, stderr=log)
             try:
@@ -173,6 +191,16 @@ def verify(archive: Path) -> None:
             if process.poll() is None:
                 process.terminate()
                 process.wait(timeout=15)
+                # The EXE owns its service process tree. Verify its port is released,
+                # not merely that the parent executable stopped.
+                for _ in range(100):
+                    try:
+                        request("/api/v1/health")
+                    except OSError:
+                        break
+                    time.sleep(0.1)
+                else:
+                    raise RuntimeError("Native EXE left its HTTP service running after exit")
 
         def states():
             return {task["id"]: task["state"] for task in request("/api/v1/tasks")["tasks"]}
@@ -364,6 +392,10 @@ def verify(archive: Path) -> None:
                     assert (selected["GTest_DIR"] / "GTestConfig.cmake").is_file(), selected
                 conflict = batch("Start-CppAppLab.cmd", f"--no-browser --port {port}")
                 assert conflict.returncode != 0, conflict.stdout
+                native_conflict = subprocess.run([str(launcher), "--no-browser", "--port", str(port)],
+                                                 env=env, cwd=base, stdout=subprocess.PIPE,
+                                                 stderr=subprocess.STDOUT, timeout=30)
+                assert native_conflict.returncode != 0, native_conflict.stdout
                 assert request("/api/v1/health")["status"] == "ok"
                 stop(proc)
                 proc = None
@@ -394,7 +426,7 @@ def verify(archive: Path) -> None:
                         stream.write(hashlib.sha256(data).hexdigest() + "  windows-source-exchange.json\n")
                     print("[PASS] Actual native HTTP source export fixture SHA-256: " + hashlib.sha256(data).hexdigest())
                 print("[PASS] Portable ZIP native HTTP: 101/101 formal contracts, bundled "
-                      "compiler and GTest paths, batch launch, restart/resume/stale, port conflict.")
+                      "compiler and GTest paths, native EXE and batch launch, owned shutdown, restart/resume/stale, port conflict.")
             except BaseException:
                 log.flush()
                 print(log_path.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)

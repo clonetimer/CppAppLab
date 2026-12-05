@@ -148,6 +148,9 @@ def package(root: Path, binary: Path, msys: Path, python_zip: Path, out: Path,
             raise RuntimeError(f"Missing acquired native tool: {name}")
     if binary.suffix.lower() != ".exe":
         raise RuntimeError("Expected a real native cppapplab.exe.")
+    launcher = binary.with_name("CppAppLabLauncher.exe")
+    if not launcher.is_file() or launcher.stat().st_size == 0:
+        raise RuntimeError("Missing compiled native CppAppLab launcher.")
     # Verify the acquisition before allowing it into the native package.
     env = dict(os.environ, PATH=str(prefix / "bin") + os.pathsep + os.environ["PATH"])
     target = subprocess.check_output(
@@ -156,12 +159,14 @@ def package(root: Path, binary: Path, msys: Path, python_zip: Path, out: Path,
     if target != "x86_64-w64-mingw32":
         raise RuntimeError(f"Not a native x64 GCC target: {target}")
     objdump = str(prefix / "bin/objdump.exe")
-    for exe in [binary] + [prefix / "bin" / name for name in REQUIRED_TOOLS]:
+    for exe in [binary, launcher] + [prefix / "bin" / name for name in REQUIRED_TOOLS]:
         fmt = subprocess.check_output([objdump, "-f", str(exe)], env=env, text=True)
         imports = subprocess.check_output([objdump, "-p", str(exe)], env=env, text=True)
         if "pei-x86-64" not in fmt or re.search(r"msys-2\.0\.dll|cygwin1\.dll",
                                                imports, re.I):
             raise RuntimeError(f"Non-native executable: {exe}")
+        if exe == launcher and re.search(r"libgcc|libstdc\+\+|libwinpthread", imports, re.I):
+            raise RuntimeError("Launcher must start without bundled GCC runtime DLLs on PATH.")
 
     commit = git(root, "rev-parse", "HEAD").decode().strip()
     version_match = re.search(r"(?m)^\s*VERSION\s+([\d.]+)\s*$",
@@ -195,6 +200,7 @@ def package(root: Path, binary: Path, msys: Path, python_zip: Path, out: Path,
     archive = Archive(archive_path)
     try:
         archive.file("bin/cppapplab.exe", binary, binary.parent)
+        archive.file("CppAppLab.exe", launcher, launcher.parent)
         archive.bytes("provenance/acquisition-replay.json", acquisition_report.read_bytes())
         archive.bytes("provenance/ucrt64-archives.json", frozen_path.read_bytes())
         archive.bytes("provenance/ucrt64-versions.json", lock.read_bytes())

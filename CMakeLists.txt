@@ -114,6 +114,13 @@ target_link_libraries(cppapplab PRIVATE cppapplab_core)
 if(WIN32)
     target_compile_definitions(cppapplab PRIVATE _WIN32_WINNT=0x0A00)
     target_link_options(cppapplab PRIVATE -municode)
+
+    # A separate native entry point keeps the existing learner CLI unchanged.
+    # Static compiler runtime linkage lets the launcher start on system-only PATH.
+    add_executable(cppapplab_launcher packaging/windows/launcher.cpp)
+    set_target_properties(cppapplab_launcher PROPERTIES OUTPUT_NAME CppAppLabLauncher)
+    target_link_libraries(cppapplab_launcher PRIVATE cppapplab_build_options)
+    target_link_options(cppapplab_launcher PRIVATE -municode -static)
 endif()
 
 if(BUILD_TESTING)

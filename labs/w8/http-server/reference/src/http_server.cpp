@@ -1346,16 +1346,28 @@ struct HttpServer::Impl {
             if(stop_requested.load() && !shutting_down) begin_shutdown();
             if(shutdown_complete()) break;
             std::vector<WSAPOLLFD> events;
+            std::vector<std::uint64_t> tokens;
             events.reserve(connections.size()+2U);
-            if(listen_fd!=kInvalidSocket) events.push_back(WSAPOLLFD{listen_fd,POLLRDNORM,0});
-            events.push_back(WSAPOLLFD{wake_read_fd,POLLRDNORM,0});
-            for(const auto& item:connections) {
-                const Connection& connection=item.second;
-                short flags=0;
-                if(!connection.processing && !connection.peer_closed && !connection.close_after_write)
-                    flags|=POLLRDNORM;
-                if(connection.write_offset<connection.write_buffer.size()) flags|=POLLWRNORM;
-                events.push_back(WSAPOLLFD{connection.fd,flags,0});
+            tokens.reserve(connections.size()+2U);
+            const auto add_event = [&](SocketHandle fd, short flags, std::uint64_t token) {
+                events.push_back(WSAPOLLFD{fd, flags, 0});
+                tokens.push_back(token);
+            };
+            if (listen_fd != kInvalidSocket) add_event(listen_fd, POLLRDNORM, kListenerToken);
+            add_event(wake_read_fd, POLLRDNORM, kWakeToken);
+            for (const auto& item : connections) {
+                const Connection& connection = item.second;
+                short flags = 0;
+                if (!connection.processing && !connection.peer_closed &&
+                    !connection.close_after_write &&
+                    connection.write_offset >= connection.write_buffer.size()) {
+                    flags |= POLLRDNORM;
+                }
+                if (connection.write_offset < connection.write_buffer.size()) flags |= POLLWRNORM;
+                // A known receive EOF with an in-flight worker needs no socket readiness.
+                // The worker completion wake socket registers pending output on the next wait.
+                if (flags == 0 && connection.peer_closed) continue;
+                add_event(connection.fd, flags, item.first);
             }
             const int count=::WSAPoll(events.data(),static_cast<ULONG>(events.size()),poll_timeout_ms());
             if(count==SOCKET_ERROR) {
@@ -1363,29 +1375,36 @@ struct HttpServer::Impl {
                 throw_system_error("WSAPoll");
             }
             if(count==0) { expire_deadlines(); continue; }
-            for(const auto& event:events) {
-                if(event.revents==0) continue;
-                if(event.fd==wake_read_fd) {
+            for (std::size_t index = 0; index < events.size(); ++index) {
+                const auto& event = events[index];
+                const std::uint64_t token = tokens[index];
+                if (event.revents == 0) continue;
+                if (token == kWakeToken) {
                     drain_wake_fd();
                     drain_completions();
                     continue;
                 }
-                if(listen_fd!=kInvalidSocket && event.fd==listen_fd) {
-                    if(!shutting_down) accept_clients();
+                if (token == kListenerToken) {
+                    if (!shutting_down && listen_fd != kInvalidSocket) accept_clients();
                     continue;
                 }
-                auto found=std::find_if(connections.begin(),connections.end(),
-                    [&](const auto& item){return item.second.fd==event.fd;});
-                if(found==connections.end()) continue;
-                const std::uint64_t token=found->first;
-                bool keep=(event.revents&(POLLERR|POLLNVAL))==0;
-                if(keep && (event.revents&(POLLRDNORM|POLLHUP))!=0)
-                    keep=read_client(found->second,(event.revents&POLLHUP)!=0);
-                found=connections.find(token);
-                if(keep && found!=connections.end() && (event.revents&POLLWRNORM)!=0)
-                    keep=flush_write(found->second);
-                if((event.revents&POLLHUP)!=0) keep=false;
-                if(!keep) close_connection(token);
+                // A readiness notification belongs to the generation captured before
+                // the wait, not just to a potentially reused SOCKET.
+                auto found = connections.find(token);
+                if (found == connections.end() || found->second.fd != event.fd) continue;
+                bool keep = (event.revents & (POLLERR | POLLNVAL)) == 0;
+                // A peer send-side FIN must not discard queued or in-flight responses.
+                if (keep && !found->second.peer_closed &&
+                    (event.revents & (POLLRDNORM | POLLHUP)) != 0) {
+                    keep = read_client(found->second, (event.revents & POLLHUP) != 0);
+                }
+                found = connections.find(token);
+                if (keep && found != connections.end() &&
+                    found->second.write_offset < found->second.write_buffer.size() &&
+                    (event.revents & (POLLWRNORM | POLLHUP)) != 0) {
+                    keep = flush_write(found->second);
+                }
+                if (!keep) close_connection(token);
             }
             expire_deadlines();
         }

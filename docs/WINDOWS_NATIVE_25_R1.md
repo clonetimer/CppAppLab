@@ -111,3 +111,13 @@ PR #110 分支已基于 Linux RC.2 main 安全重放，当前仍为 Draft。包�
 - 候选实现：CreateFileW 持有原始根 HANDLE（FILE_SHARE_DELETE、OPEN_REPARSE_POINT），NtCreateFile RootDirectory 单组件相对打开，拒绝重解析点、ADS/分隔符、非磁盘/非普通文件；不采用路径重建或 canonical 前缀检查。UTF-8 转 UTF-16，ReadFile 按原始字节数及增长检查限额。Linux 原实现保留。
 - Windows NPFS 命名管道无法像 POSIX FIFO 一样直接创建为 NTFS 子项；保留原 Linux mkfifo 测试，Windows 同一正式合同使用真实命名管道根拒绝、DOS 设备名和管道路径拒绝、非普通磁盘子项拒绝。重命名合同增加旧路径被替换目录的验证。此平台映射及 Windows symlink 创建权限须实际 CI 验证，不提前计 PASS。Windows stale worker SOCKET 数值复用合同等价性仍未完全证明。
 - 候选尚未经 Windows 编译/运行验证；禁止合并 main、发布或更改 Linux RC.2。微软 API 参考：https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntcreatefile 和 https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew 。
+
+
+## 2026-12-07 第五次复核：24/25，614/617
+
+- PR #110 Draft，实际验收 head `084990a3114ee8462f997db3947c802e3479d998`，base/main `3953de823f532b6571280fb6dcc4c54d602f83dc`；main 单独读取确认冻结。
+- [探针 47684523087](https://github.com/clonetimer/CppAppLab/actions/runs/47684523087) 下载 [artifact 16002945767](https://github.com/clonetimer/CppAppLab/actions/runs/47684523087/artifacts/16002945767)，本地 ZIP SHA-256 `e2b8023f5f6d030310fe87c15ffcdc35a6d8d08531d4c3d2b6ada3b7dd12f5ce` 与 GitHub digest 一致。W9 Static Root 已编译并发现 34 项，执行 31/34；其余 24 项完整通过，614/617。重命名、根句柄共享、命名管道/设备及其他合同通过。
+- 真实失败日志 w9.static-root/execute.log：21 RejectsFinalComponentSymlink、22 RejectsIntermediateDirectorySymlink、28 RejectsSymlinkAsDocumentRoot 均在创建测试符号链接时抛出 filesystem error: cannot create [directory] symlink: Function not implemented；未执行到安全响应断言。不是已证明的生产逻辑失败，也不是安全合同 PASS。
+- [主 CI 47684523152](https://github.com/clonetimer/CppAppLab/actions/runs/47684523152) 所有实际执行 jobs 成功（Ubuntu 22.04 source-build compatibility 条件跳过）；[Linux 解压 47684523089](https://github.com/clonetimer/CppAppLab/actions/runs/47684523089) 两个真实 job 日志均为 25/25 reference PASS、1 starter PASS、24 starter FAIL、617/617；探针双 Ubuntu W5、[Foundation 47684523158](https://github.com/clonetimer/CppAppLab/actions/runs/47684523158) 成功；[Portable 47684523081](https://github.com/clonetimer/CppAppLab/actions/runs/47684523081) bundled/external GCC16 实际解压 HTTP 各 101/101，产品门禁仍 5/25。
+- 候选修复 `c1768d466c98e5f497a1e160cda69fa26c8840b1` 仅修改 fixture：Windows 直接调用 CreateSymbolicLinkW，检查真实 IO_REPARSE_TAG_SYMLINK 与文件/目录类型；仅 ERROR_INVALID_PARAMETER 时去掉可选非特权标志重试，其他错误明确失败，不跳过、不用普通目录或 mock 替代。Linux 保留原 std::filesystem 两种创建方法。全部 34 个 TEST 与原响应/异常断言保留。待 Windows CI 验证原生 API 和 Runner 权限，暂不计 PASS。
+- 下一门禁：W9 34/34，Windows 全 617/617 与双 Ubuntu 回归；仍需核查 W8 stale worker generation 等价性与 Windows FIFO 平台映射，再开展真实解压 EXE 全课程产品集成。禁止合并 main、发布或修改 RC.2。

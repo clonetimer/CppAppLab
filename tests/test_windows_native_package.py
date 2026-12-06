@@ -6,6 +6,7 @@ for learner operations. It is not a clean physical-machine/network-isolation tes
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -52,7 +53,8 @@ def verify_extract(archive: Path, destination: Path) -> dict:
     return manifest
 
 
-def verify(archive: Path) -> None:
+def verify(archive: Path, external_prefix: Path | None = None,
+           external_python: Path | None = None) -> None:
     # Keep the test harness itself capable of printing the captured UTF-8 output.
     for stream in (sys.stdout, sys.stderr):
         if stream is not None:
@@ -71,6 +73,21 @@ def verify(archive: Path) -> None:
         # Chinese learner and progress locations remain independent of it.
         package = base / "Relocated learner package"
         manifest = verify_extract(archive, package)
+        external = external_prefix is not None
+        assert external == (manifest.get("profile") == "external-toolchain")
+        assert external == (package / "EXTERNAL_TOOLCHAIN").is_file()
+        if external:
+            assert external_python is not None
+            assert not (package / "runtime").exists() and not (package / "toolchain").exists()
+            assert (package / "LICENSE").is_file()
+            assert {p.relative_to(package).as_posix() for p in package.rglob("*")
+                    if p.suffix.lower() in {".exe", ".dll"}} == {"CppAppLab.exe", "bin/cppapplab.exe"}
+            prefix = external_prefix.resolve(strict=True)
+            python = external_python.resolve(strict=True)
+        else:
+            prefix = package / "toolchain"
+            python = package / "runtime/python.exe"
+        profile = "native-windows-external-gcc16" if external else "native-windows-bundled-gcc16"
         acquisition = package / "provenance/acquisition-replay.json"
         baseline = package / "provenance/ucrt64-versions.json"
         frozen = package / "provenance/ucrt64-archives.json"
@@ -101,8 +118,19 @@ def verify(archive: Path) -> None:
         env["CMAKE_PREFIX_PATH"] = str(base / "nonexistent-host-cmake")
         env["GCC_EXEC_PREFIX"] = str(base / "nonexistent-host-gcc")
         env["CPPAPPLAB_NATIVE_SYSROOT"] = str(base / "nonexistent-host-sysroot")
-        python = package / "runtime/python.exe"
         launcher = package / "CppAppLab.exe"
+        if external:
+            # Explicit paths only: test absence of each prerequisite independently.
+            def missing_dependency(settings, marker):
+                result = subprocess.run([str(launcher), "--verify-tools"], env=settings,
+                                        cwd=base, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        timeout=30)
+                assert result.returncode != 0 and marker in result.stdout, result.stdout
+            missing_dependency(env, b"CPPAPPLAB_PYTHON")
+            env["CPPAPPLAB_PYTHON"] = str(python)
+            missing_dependency(env, b"CPPAPPLAB_UCRT64_ROOT")
+            env["CPPAPPLAB_UCRT64_ROOT"] = str(prefix)
+            print("[PASS] External Python/UCRT64 missing-dependency diagnostics.")
         # The root executable is a genuine PE; whole-archive hashes alone do not prove launchability.
         with launcher.open("rb") as stream:
             assert stream.read(2) == b"MZ"
@@ -317,12 +345,12 @@ def verify(archive: Path) -> None:
                         result = request(route, "POST", {"variant": variant})
                         assert result["observed"] and not result["course_acceptance"], result
                         assert result["compiler_version"] == "16.2.0", result
-                        assert result["compiler_profile"] == "native-windows-bundled-gcc16", result
+                        assert result["compiler_profile"] == profile, result
                         steps = result["steps"]
                         assert [step["phase"] for step in steps[:3]] == ["toolchain", "target", "feature-check"], result
                         assert steps[1]["output"].strip() == "x86_64-w64-mingw32"
                         assert steps[2]["exit_code"] == 0 and not steps[2]["unavailable"]
-                        assert os.path.samefile(steps[0]["command"][0], package / "toolchain/bin/g++.exe")
+                        assert os.path.samefile(steps[0]["command"][0], prefix / "bin/g++.exe")
                         assert steps[-1]["phase"] == (topic["phase"] if variant == "failure" else "run")
                         assert steps[-1]["exit_code"] != 0 if variant == "failure" else steps[-1]["output"].strip() == "42"
                         print(f"[PASS] Packaged native modern {topic['id']} {variant}.")
@@ -358,9 +386,8 @@ def verify(archive: Path) -> None:
                     good = request(route + "/check", "POST", {"revision": saved["revision"]})
                     assert good["passed"] and good["status"] == "PASS" and good["observed_tests"] == count, good
                     assert not good["classic_course_acceptance"] and good["compiler_version"] == "16.2.0", good
-                    assert good["compiler_profile"] == "native-windows-bundled-gcc16", good
+                    assert good["compiler_profile"] == profile, good
                     actual = good["cmake_toolchain"]
-                    prefix = package / "toolchain"
                     assert os.path.samefile(actual["CMAKE_CXX_COMPILER"], prefix / "bin/g++.exe")
                     assert os.path.samefile(actual["CMAKE_SYSROOT"], prefix)
                     assert os.path.samefile(actual["CMAKE_MAKE_PROGRAM"], prefix / "bin/ninja.exe")
@@ -379,7 +406,7 @@ def verify(archive: Path) -> None:
                 # relocated compiler and relocated GTest config, not the host.
                 caches = list((base / "cache").rglob("CMakeCache.txt"))
                 assert len(caches) == 4, caches
-                prefix = (package / "toolchain").resolve()
+                prefix = prefix.resolve()
                 for cache in caches:
                     data = cache.read_text(encoding="utf-8", errors="replace")
                     selected = {line.split(":", 1)[0]: Path(line.split("=", 1)[1])
@@ -425,7 +452,7 @@ def verify(archive: Path) -> None:
                     with (target / "SHA256SUMS").open("x", encoding="ascii", newline="\n") as stream:
                         stream.write(hashlib.sha256(data).hexdigest() + "  windows-source-exchange.json\n")
                     print("[PASS] Actual native HTTP source export fixture SHA-256: " + hashlib.sha256(data).hexdigest())
-                print("[PASS] Portable ZIP native HTTP: 101/101 formal contracts, bundled "
+                print(f"[PASS] {profile} ZIP native HTTP: 101/101 formal contracts, selected "
                       "compiler and GTest paths, native EXE and batch launch, owned shutdown, restart/resume/stale, port conflict.")
             except BaseException:
                 log.flush()
@@ -437,4 +464,11 @@ def verify(archive: Path) -> None:
 
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]).resolve())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("--external-prefix", type=Path)
+    parser.add_argument("--external-python", type=Path)
+    args = parser.parse_args()
+    if (args.external_prefix is None) != (args.external_python is None):
+        parser.error("Specify both external paths or neither.")
+    verify(args.archive.resolve(), args.external_prefix, args.external_python)

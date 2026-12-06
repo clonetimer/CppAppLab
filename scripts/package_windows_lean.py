@@ -1,0 +1,136 @@
+"""Derive an allowlisted external-toolchain candidate from the verified full build.
+
+No third-party toolchain/Python binaries are copied. Linked runtime and course
+asset review is a separate public release gate, not a claim made by this tool.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import zipfile
+
+from package_windows_native import Archive, digest, git, safe_relative
+
+
+def package(root: Path, full: Path, prefix: Path, out: Path) -> Path:
+    if os.name != "nt":
+        raise RuntimeError("Native Windows build host required.")
+    root, full, prefix = (p.resolve(strict=True) for p in (root, full, prefix))
+    out = out.absolute()
+    commit = git(root, "rev-parse", "HEAD").decode().strip()
+    expected_sha, expected_name = (full.parent / "SHA256SUMS").read_text(
+        encoding="ascii").strip().split(maxsplit=1)
+    if expected_name != full.name or digest(full) != expected_sha:
+        raise RuntimeError("Full candidate archive hash mismatch.")
+    tracked = git(root, "ls-files", "-z", "--", "course", "labs", "cmake",
+                  "web/server", "web/ui").decode("utf-8")
+    payload = {safe_relative(name) for name in tracked.split("\0") if name and
+               (not name.startswith("web/server/") or name.endswith(".py"))}
+    # No executable/library/archive/font/image blobs may enter through the
+    # course/UI allowlist. New file types require an explicit review.
+    allowed_suffixes = {".cmake", ".tsv", ".md", ".txt", ".hpp", ".cpp",
+                        ".sh", ".py", ".json", ".html", ".css", ".js"}
+    for name in payload:
+        if Path(name).suffix.lower() not in allowed_suffixes:
+            raise RuntimeError("Unexpected learner asset type: " + name)
+    fixed = {"CppAppLab.exe", "bin/cppapplab.exe", "start-native.py",
+             "LICENSE", "README-REPOSITORY.md", "docs/CP7_WINDOWS_HANDOVER.md",
+             "docs/CP7_WINDOWS_REDISTRIBUTION.md", "docs/PRODUCTIZATION_R1.md",
+             "provenance/acquisition-replay.json", "provenance/ucrt64-archives.json",
+             "provenance/ucrt64-versions.json"}
+    out.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(full) as source:
+        original = json.loads(source.read("package-manifest.json"))
+        if (original["source_commit"] != commit or
+                original["status"] != "CI_CANDIDATE_NOT_PUBLIC_RELEASE"):
+            raise RuntimeError("Full candidate not bound to this checkout.")
+        manifest = {key: value for key, value in original.items() if key != "files"}
+        manifest.update(
+            profile="external-toolchain",
+            python={"version": ".".join(map(str, sys.version_info[:3])),
+                    "distribution": "external; not included", "minimum": "3.12"},
+            toolchain_acquisition="External UCRT64; CI tested exact signed frozen versions",
+            full_candidate_sha256=expected_sha,
+            limits=original["limits"] + [
+                "External Python and UCRT64 required; no compiler or Python distribution included.",
+                "Linked runtime and course asset redistribution review remains open.",
+            ],
+        )
+        dest = out / f"CppAppLab-Windows-x64-v{manifest['version']}-{commit[:12]}-lean-candidate.zip"
+        archive = Archive(dest)
+        try:
+            for name in sorted(payload | fixed):
+                with source.open(name) as stream:
+                    archive.add(name, stream)
+                if archive.files[name] != original["files"][name]:
+                    raise RuntimeError("Copied file identity mismatch: " + name)
+            for name, path in {
+                "README.md": "packaging/windows/LEAN-README.md",
+                "cppapplab.cmd": "packaging/windows/lean-cppapplab.cmd",
+                "Start-CppAppLab.cmd": "packaging/windows/lean-start.cmd",
+                "docs/PRODUCTIZATION_R1_EXTERNAL.md": "docs/PRODUCTIZATION_R1_EXTERNAL.md",
+            }.items():
+                archive.file(name, root / path, root)
+            archive.bytes("EXTERNAL_TOOLCHAIN", b"external-toolchain\n")
+            archive.bytes("BUILD-INFO.txt", (
+                f"CppAppLab {manifest['version']}\nSource: {commit}\n"
+                "Profile: external-toolchain; no Python or UCRT64 distribution\n"
+                "Status: CI candidate, not a public release\n"
+            ).encode("utf-8"))
+            # Record actual PE imports for later linked-runtime review. Static
+            # runtime obligations cannot be determined from imports alone.
+            objdump = prefix / "bin/objdump.exe"
+            env = dict(os.environ, PATH=str(prefix / "bin") + os.pathsep + os.environ["PATH"])
+            import tempfile
+            imports = {}
+            with tempfile.TemporaryDirectory(prefix="cppapplab-lean-pe-") as scratch:
+                for name in ("CppAppLab.exe", "bin/cppapplab.exe"):
+                    path = Path(scratch) / Path(name).name
+                    path.write_bytes(source.read(name))
+                    fmt = subprocess.check_output([str(objdump), "-f", str(path)],
+                                                  env=env, text=True)
+                    data = subprocess.check_output([str(objdump), "-p", str(path)],
+                                                   env=env, text=True)
+                    dlls = re.findall(r"(?im)^\s*DLL Name:\s*(\S+)", data)
+                    if ("pei-x86-64" not in fmt or not dlls or
+                            any(re.search(r"msys-2\.0\.dll|cygwin1\.dll", d, re.I) for d in dlls)):
+                        raise RuntimeError("Unexpected PE format or imports: " + name)
+                    if name == "CppAppLab.exe" and any(
+                            re.search(r"libgcc|libstdc\+\+|libwinpthread", d, re.I) for d in dlls):
+                        raise RuntimeError("Root launcher requires an external GCC DLL.")
+                    imports[name] = {"sha256": archive.files[name]["sha256"], "dlls": dlls}
+            archive.bytes("provenance/linked-runtime-review.json", (
+                json.dumps({"status": "REVIEW_REQUIRED_NOT_APPROVAL",
+                            "source_commit": commit, "imports": imports,
+                            "static_runtime_review": "PENDING",
+                            "third_party_source_asset_review": "PENDING"},
+                           indent=2) + "\n").encode("utf-8"))
+            assert not any(name.startswith(("toolchain/", "runtime/")) for name in archive.files)
+            assert {name for name in archive.files if name.lower().endswith((".exe", ".dll"))} == {
+                "CppAppLab.exe", "bin/cppapplab.exe"}
+            archive.finish(manifest)
+        except BaseException:
+            archive.zip.close()
+            dest.unlink(missing_ok=True)
+            raise
+    sha = digest(dest)
+    (out / "SHA256SUMS").write_text(f"{sha}  {dest.name}\n", encoding="ascii", newline="\n")
+    (out / "package-summary.json").write_text(json.dumps(
+        {key: value for key, value in manifest.items() if key != "files"} |
+        {"archive": dest.name, "archive_sha256": sha, "archive_bytes": dest.stat().st_size,
+         "file_count": len(archive.files)}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"[PASS] Lean native candidate: {dest.name}; {len(archive.files)} files; SHA-256 {sha}")
+    return dest
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for arg in ("root", "full", "prefix", "output"):
+        parser.add_argument("--" + arg, type=Path, required=True)
+    args = parser.parse_args()
+    package(args.root, args.full, args.prefix, args.output)

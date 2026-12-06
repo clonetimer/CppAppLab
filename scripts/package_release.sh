@@ -63,6 +63,7 @@ git -C "$ROOT" archive --format=tar --prefix="$SOURCE_NAME/" HEAD | gzip -n > "$
 
 LEARNER_ROOT="$TEMP_ROOT/$LEARNER_NAME"
 mkdir -p "$LEARNER_ROOT/bin" "$LEARNER_ROOT/scripts" "$LEARNER_ROOT/docs"
+install -m 0644 "$ROOT/LICENSE" "$LEARNER_ROOT/LICENSE"
 
 install -m 0755 "$BINARY" "$LEARNER_ROOT/bin/cppapplab.bin"
 cp -a "$ROOT/course" "$LEARNER_ROOT/course"

@@ -52,6 +52,7 @@ def verify_tar(path: Path, ubuntu: str, source: str):
             raise RuntimeError(f"Build metadata mismatch in {path.name}")
         _,course_data=tar_member(tar,f"{root}/course/tasks.tsv")
         tasks=catalog(course_data)
+        task_contracts=dict(tasks)
         for name in ("README.md","course/LEARNING_GUIDE_ZH.md","web/server/cppapplab_web.py",
                      "web/ui/index.html","labs/w9/http-fuzzing/learner/src/admission_invariants.cpp"):
             exact(name)
@@ -63,6 +64,7 @@ def verify_tar(path: Path, ubuntu: str, source: str):
         return {"ubuntu":ubuntu,"archive":path.name,"bytes":path.stat().st_size,
                 "sha256":sha(path),"members":len(members),"unpacked_bytes":unpacked,
                 "formal_tasks":len(tasks),"formal_contracts":sum(x[1] for x in tasks),
+                "task_contracts":task_contracts,
                 "prebuilt_cli":True,"browser_workbench":True}
 
 def load(root: Path, ubuntu: str, source: str):
@@ -97,6 +99,17 @@ def load(root: Path, ubuntu: str, source: str):
         or result.get("starter_passes",0)+result.get("starter_failures",0)!=25):
         raise RuntimeError(f"Formal acceptance evidence failed for Ubuntu {ubuntu}")
     summary=verify_tar(learner_path,ubuntu,source)
+    expected=summary["task_contracts"]
+    task_results=result.get("tasks",[])
+    actual={item.get("task_id"):item.get("expected_contracts") for item in task_results}
+    if len(task_results)!=25 or actual!=expected:
+        raise RuntimeError(f"Per-task catalog mismatch for Ubuntu {ubuntu}")
+    for item in task_results:
+        count=expected[item["task_id"]]
+        if (item.get("reference")!="PASS" or item.get("passed_contracts")!=count
+            or item.get("reported_contracts")!=count or item.get("starter") not in ("PASS","FAIL")
+            or not 0<=item.get("starter_passed_contracts",-1)<=count):
+            raise RuntimeError(f"Per-task contract mismatch: Ubuntu {ubuntu} {item.get('task_id')}")
     if len(list((evidence.parent/"task-logs").glob("*/reference-check.log")))!=25:
         raise RuntimeError(f"Missing per-task logs for Ubuntu {ubuntu}")
     return {"ubuntu":ubuntu,"root":root,"manifest":manifest,"learner":learner_path,
@@ -134,7 +147,15 @@ def verify(root: Path, source: str, tag: str):
         package=root/item["archive"]
         if sha(package)!=item["sha256"] or package.stat().st_size!=item["bytes"]:
             raise RuntimeError(f"Learner package mismatch: Ubuntu {ubuntu}")
-        verify_tar(package,ubuntu,source)
+        summary=verify_tar(package,ubuntu,source)
+        actual={task.get("task_id"):task.get("expected_contracts") for task in acceptance.get("tasks",[])}
+        if (acceptance.get("package_sha256")!=item["sha256"] or len(acceptance.get("tasks",[]))!=25
+            or actual!=summary["task_contracts"]):
+            raise RuntimeError(f"Per-task release evidence mismatch for Ubuntu {ubuntu}")
+        for task in acceptance["tasks"]:
+            count=summary["task_contracts"][task["task_id"]]
+            if task.get("reference")!="PASS" or task.get("passed_contracts")!=count or task.get("reported_contracts")!=count:
+                raise RuntimeError(f"Released task contract mismatch: Ubuntu {ubuntu} {task['task_id']}")
     with tarfile.open(root/manifest["packages"]["source"]["file"],"r:gz") as tar:
         tar_member(tar,"/course/tasks.tsv")
     with zipfile.ZipFile(root/"VERIFICATION_EVIDENCE.zip") as archive:

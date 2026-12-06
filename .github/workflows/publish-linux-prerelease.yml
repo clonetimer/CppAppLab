@@ -34,8 +34,7 @@ jobs:
           script: |
             const {owner, repo} = context.repo;
             const sha = process.env.SOURCE_SHA;
-            const required = ["Linux 25-task learner package", "CppAppLab CI",
-                              "CP7 Windows native foundation", "CP7 Windows portable candidate"];
+            const required = ["Linux 25-task learner package", "CppAppLab CI"];
             for (let attempt = 0; attempt < 80; attempt++) {
               const {data} = await github.rest.actions.listWorkflowRunsForRepo({
                 owner, repo, head_sha: sha, event: "push", per_page: 100

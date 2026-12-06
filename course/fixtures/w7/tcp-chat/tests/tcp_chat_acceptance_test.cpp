@@ -8,6 +8,8 @@
 #else
 #include <arpa/inet.h>
 #include <cerrno>
+#include <sys/socket.h>
+#include <unistd.h>
 #endif
 #include <cerrno>
 #include <chrono>

@@ -8,6 +8,8 @@
 #else
 #include <arpa/inet.h>
 #include <cerrno>
+#include <sys/socket.h>
+#include <unistd.h>
 #endif
 #include <chrono>
 #include <cstdint>
@@ -56,40 +58,69 @@ class TestServer {
 class TestClient {
    public:
     explicit TestClient(std::uint16_t port) {
-        fd_ = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
-        if (fd_ < 0) {
-            throw std::runtime_error("socket failed");
+#ifdef _WIN32
+        fd_ = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        if (fd_ == INVALID_SOCKET) throw std::runtime_error("socket failed");
+        const DWORD timeout = 2000;
+        if (::setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO,
+                         reinterpret_cast<const char*>(&timeout), sizeof(timeout)) == SOCKET_ERROR) {
+            (void)::closesocket(fd_);
+            fd_ = INVALID_SOCKET;
+            throw std::runtime_error("setsockopt timeout failed");
         }
+#else
+        fd_ = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        if (fd_ < 0) throw std::runtime_error("socket failed");
         timeval timeout{};
         timeout.tv_sec = 2;
         (void)::setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+#endif
         sockaddr_in address{};
         address.sin_family = AF_INET;
-        address.sin_port = htons(port);
+        address.sin_port = ::htons(port);
+#ifdef _WIN32
+        if (::InetPtonA(AF_INET, "127.0.0.1", &address.sin_addr) != 1 ||
+            ::connect(fd_, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == SOCKET_ERROR) {
+            (void)::closesocket(fd_);
+            fd_ = INVALID_SOCKET;
+            throw std::runtime_error("connect failed");
+        }
+#else
         (void)::inet_pton(AF_INET, "127.0.0.1", &address.sin_addr);
         if (::connect(fd_, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) < 0) {
-            ::close(fd_);
+            (void)::close(fd_);
             fd_ = -1;
             throw std::runtime_error("connect failed");
         }
+#endif
     }
     ~TestClient() {
-        if (fd_ >= 0) {
-            ::close(fd_);
-        }
+#ifdef _WIN32
+        if (fd_ != INVALID_SOCKET) (void)::closesocket(fd_);
+#else
+        if (fd_ >= 0) (void)::close(fd_);
+#endif
     }
     [[nodiscard]] bool send_text(const std::string& text) const {
         std::size_t offset = 0U;
         while (offset < text.size()) {
-            const ssize_t count =
-                ::send(fd_, text.data() + offset, text.size() - offset, MSG_NOSIGNAL);
-            if (count > 0) {
-                offset += static_cast<std::size_t>(count);
-            } else if (count < 0 && errno == EINTR) {
-                continue;
-            } else {
+#ifdef _WIN32
+            const auto remaining = text.size() - offset;
+            const int amount = remaining > static_cast<std::size_t>(INT_MAX) ? INT_MAX : static_cast<int>(remaining);
+            const int count = ::send(fd_, text.data() + offset, amount, 0);
+            if (count == SOCKET_ERROR) {
+                if (::WSAGetLastError() == WSAEINTR) continue;
                 return false;
             }
+#else
+            const auto count = ::send(fd_, text.data() + offset, text.size() - offset, MSG_NOSIGNAL);
+            if (count < 0) {
+                if (errno == EINTR) continue;
+                return false;
+            }
+#endif
+            if (count <= 0) return false;
+            offset += static_cast<std::size_t>(count);
         }
         return true;
     }
@@ -102,16 +133,25 @@ class TestClient {
                 return line;
             }
             char bytes[512];
-            const ssize_t count = ::recv(fd_, bytes, sizeof(bytes), 0);
-            if (count <= 0) {
+#ifdef _WIN32
+            const int count = ::recv(fd_, bytes, static_cast<int>(sizeof(bytes)), 0);
+            if (count == SOCKET_ERROR) {
+                if (::WSAGetLastError() == WSAEINTR) continue;
                 return std::nullopt;
             }
+#else
+            const auto count = ::recv(fd_, bytes, sizeof(bytes), 0);
+            if (count < 0) {
+                if (errno == EINTR) continue;
+                return std::nullopt;
+            }
+#endif
+            if (count == 0) return std::nullopt;
             input_.append(bytes, static_cast<std::size_t>(count));
         }
     }
-
    private:
-    int fd_{-1};
+    net::NativeSocket fd_{net::kInvalidSocket};
     std::string input_;
 };
 

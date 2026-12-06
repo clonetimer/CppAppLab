@@ -96,3 +96,8 @@ PR #110 分支已基于 Linux RC.2 main 安全重放，当前仍为 Draft。包�
 - Server 32/34：Returns400ForIncompleteRequestAtEof (fixture line 319) 缺 HTTP 400；CompletesRequestWhenPeerHalfClosesWrite (327–328) 缺 HTTP 200、body 为空；Keep-Alive 7/8：HalfClosedClientDrainsCompleteBufferedPipelineThenCloses 抛 "connection closed before a complete HTTP response"。Windows run_loop 无条件 POLLHUP 关闭与半关闭语义冲突。候选修复保留硬错误关闭、EOF pipeline drain 与 close-after-write；快照捕获 generation token 防止 SOCKET 复用时误分派。已知 EOF 且无待发送数据时依靠 worker wake，避免重复 EOF。未改 Linux 实现及断言；待 CI，尚不能计 PASS。Windows socket 数值复用测试等价性仍未证明。
 - Operational Load 0/5：http_load_probe.cpp:3:10 fatal error: arpa/inet.h: No such file or directory。W9 Static Root 0/34：static_file_handler.cpp:139:31 ::openat 未声明；140/144/197 O_CLOEXEC/O_NOFOLLOW/O_DIRECTORY/O_NONBLOCK；fixture 262:17 ::mkfifo 未声明。保持正式合同，后续移植。
 - Windows 仍仅 5/25 产品覆盖；禁止合并、发布或更改 Linux RC.2。
+
+### W8 Operational Load 候选移植（尚未验收）
+
+- Reference load probe 使用 Winsock 2.2 生命周期 RAII、SOCKET 全宽、WSASocketW 非继承句柄、ioctlsocket(FIONBIO)、WSAPoll、SO_ERROR、原生 send/recv 错误码，保持每客户并发/持久连接、原超时、指标汇总及请求失败计数。
+- 原 Linux socket/poll 非阻塞机制保持；Windows fixture 的无监听端口负测试持有独立 Winsock runtime 与真实 loopback socket。CMake 仅 Windows 加 ws2_32；原 5 项测试名称和断言不改，不计入 PASS，需双平台 CI。

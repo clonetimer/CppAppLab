@@ -3,9 +3,14 @@
 
 #include <gtest/gtest.h>
 
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
 #include <arpa/inet.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -63,6 +68,45 @@ class TestServer {
 };
 
 [[nodiscard]] std::uint16_t unused_loopback_port() {
+#ifdef _WIN32
+    // This negative test has no TestServer, so own a real Winsock runtime.
+    struct Runtime {
+        Runtime() {
+            WSADATA data{};
+            if (::WSAStartup(MAKEWORD(2, 2), &data) != 0) {
+                throw std::runtime_error("WSAStartup failed");
+            }
+            if (LOBYTE(data.wVersion) != 2 || HIBYTE(data.wVersion) != 2) {
+                (void)::WSACleanup();
+                throw std::runtime_error("Winsock 2.2 is required");
+            }
+        }
+        ~Runtime() { (void)::WSACleanup(); }
+    } runtime;
+    struct SocketOwner {
+        SOCKET fd = ::WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP, nullptr, 0,
+                                 WSA_FLAG_NO_HANDLE_INHERIT);
+        ~SocketOwner() {
+            if (fd != INVALID_SOCKET) (void)::closesocket(fd);
+        }
+    } owner;
+    const SOCKET fd = owner.fd;
+    if (fd == INVALID_SOCKET) {
+        throw std::runtime_error("socket failed");
+    }
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_port = 0U;
+    (void)::inet_pton(AF_INET, "127.0.0.1", &address.sin_addr);
+    if (::bind(fd, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == SOCKET_ERROR) {
+        throw std::runtime_error("bind failed");
+    }
+    int length = sizeof(address);
+    if (::getsockname(fd, reinterpret_cast<sockaddr*>(&address), &length) == SOCKET_ERROR) {
+        throw std::runtime_error("getsockname failed");
+    }
+    return ntohs(address.sin_port);
+#else
     const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) {
         throw std::runtime_error("socket failed");
@@ -83,6 +127,7 @@ class TestServer {
     const std::uint16_t port = ntohs(address.sin_port);
     (void)::close(fd);
     return port;
+#endif
 }
 
 void wait_for_responses(const TestServer& server, std::uint64_t expected) {

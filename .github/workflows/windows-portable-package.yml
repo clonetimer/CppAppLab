@@ -178,7 +178,7 @@ jobs:
           $archives = @(Get-ChildItem -LiteralPath $lean -Filter '*.zip' -File)
           if ($archives.Count -ne 1) { throw 'Expected one lean candidate ZIP.' }
           $dest = Join-Path $env:RUNNER_TEMP 'Relocated lean browser package'
-          python -c "import sys; from pathlib import Path; sys.path.insert(0,'tests'); from test_windows_native_package import verify_extract; verify_extract(Path(sys.argv[1]),Path(sys.argv[2]))" $archives[0].FullName $dest
+          python -c "import sys; from pathlib import Path; sys.path.insert(0,'tests'); from test_windows_native_package import verify_extract; verify_extract(Path(sys.argv[1]),Path(sys.argv[2]),external=True)" $archives[0].FullName $dest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:CPPAPPLAB_TEST_LAUNCHER = Join-Path $dest 'CppAppLab.exe'
           $env:CPPAPPLAB_TEST_BINARY = Join-Path $dest 'bin/cppapplab.exe'

@@ -19,12 +19,23 @@ def native_compiler() -> Path | None:
     value = os.environ.get("CPPAPPLAB_NATIVE_SYSROOT")
     if os.name != "nt" or not value:
         return None
-    prefix = Path(value)
-    compiler = prefix / "bin/g++.exe"
-    if (not prefix.is_absolute() or not compiler.is_file() or
-            not (prefix / "include/wchar.h").is_file()):
+    raw_prefix = Path(value)
+    if not raw_prefix.is_absolute():
         return None
-    return compiler
+    try:
+        prefix = raw_prefix.resolve(strict=True)
+        compiler_bin = (prefix / "bin").resolve(strict=True)
+        # MSYS2 may install g++.exe as a filesystem symlink. Use its real
+        # in-prefix target so the native process checker never mistakes a
+        # trusted compiler link for a learner-state reparse point.
+        compiler = (compiler_bin / "g++.exe").resolve(strict=True)
+        if (compiler.parent != compiler_bin or not compiler.is_file() or
+                not (prefix / "include/wchar.h").is_file() or
+                not (prefix / "include/windows.h").is_file()):
+            return None
+        return compiler
+    except OSError:
+        return None
 
 
 def native_profile() -> str:

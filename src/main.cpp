@@ -41,10 +41,19 @@ int run_native_modern_step(const std::vector<std::string>& args) {
         if (!fs::equivalent(root.parent_path(), *cache / "tmp")) {
             throw std::invalid_argument("Experiment must run in the package's private temporary cache.");
         }
-        const auto compiler = *sysroot / "bin/g++.exe";
-        if (!state::regular_exists(compiler) || !state::regular_exists(*sysroot / "include/wchar.h") ||
-            !state::regular_exists(*sysroot / "include/windows.h")) {
-            throw std::runtime_error("Incomplete bundled native compiler.");
+        // The externally installed MSYS2 compiler may be an NTFS symlink or
+        // hard link (unlike the materialized copy in the full portable ZIP).
+        // Resolve that toolchain-owned link before launching it. The package
+        // root, learner state and temporary workspace remain under the strict
+        // no-reparse state-path policy above.
+        const auto canonical_sysroot = fs::canonical(*sysroot);
+        const auto compiler_bin = fs::canonical(canonical_sysroot / "bin");
+        const auto compiler = fs::canonical(compiler_bin / "g++.exe");
+        if (!fs::is_directory(canonical_sysroot) || !fs::is_directory(compiler_bin) ||
+            compiler.parent_path() != compiler_bin || !fs::is_regular_file(compiler) ||
+            !fs::is_regular_file(canonical_sysroot / "include/wchar.h") ||
+            !fs::is_regular_file(canonical_sysroot / "include/windows.h")) {
+            throw std::runtime_error("Incomplete selected native compiler.");
         }
         const auto& phase = args[3];
         std::vector<std::string> command{compiler.u8string()};

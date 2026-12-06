@@ -84,6 +84,23 @@ def verify(archive: Path, external_prefix: Path | None = None,
                     if p.suffix.lower() in {".exe", ".dll"}} == {"CppAppLab.exe", "bin/cppapplab.exe"}
             prefix = external_prefix.resolve(strict=True)
             python = external_python.resolve(strict=True)
+            # The selected compiler path is canonicalized, not left as a
+            # possible MSYS2 symlink. C++20/23 probes must use the same path.
+            server_root = Path(__file__).resolve().parents[1] / "web/server"
+            sys.path.insert(0, str(server_root))
+            import modern_cpp
+            previous_sysroot = os.environ.get("CPPAPPLAB_NATIVE_SYSROOT")
+            os.environ["CPPAPPLAB_NATIVE_SYSROOT"] = str(prefix)
+            try:
+                selected_compiler = modern_cpp.native_compiler()
+                expected_compiler = (prefix / "bin/g++.exe").resolve(strict=True)
+                assert selected_compiler == expected_compiler
+                assert selected_compiler.parent == (prefix / "bin").resolve(strict=True)
+            finally:
+                if previous_sysroot is None:
+                    os.environ.pop("CPPAPPLAB_NATIVE_SYSROOT", None)
+                else:
+                    os.environ["CPPAPPLAB_NATIVE_SYSROOT"] = previous_sysroot
         else:
             prefix = package / "toolchain"
             python = package / "runtime/python.exe"

@@ -19,175 +19,41 @@ jobs:
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+      RELEASE_TAG: v0.1.0-rc.1
     steps:
       - name: Check out the exact main commit that built the candidate
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
 
-      - name: Wait for all main push workflows, create exact tag, and safely reuse a matching draft
-        id: prepare
+      - name: Wait for all exact-main push workflows
         uses: actions/github-script@v7
-        env:
-          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
-          RELEASE_TAG: v0.1.0-rc.1
         with:
           script: |
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
+            const {owner, repo} = context.repo;
             const sha = process.env.SOURCE_SHA;
-            const tag = process.env.RELEASE_TAG;
-            const releaseName = "CppAppLab " + tag + " — Windows x64 Lean";
-            const required = [
-              "CppAppLab CI",
-              "CP7 Windows native foundation",
-              "CP7 Windows portable candidate"
-            ];
-            const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-            let passed = false;
+            const required = ["CppAppLab CI", "CP7 Windows native foundation", "CP7 Windows portable candidate"];
             for (let attempt = 0; attempt < 80; attempt++) {
               const {data} = await github.rest.actions.listWorkflowRunsForRepo({
                 owner, repo, head_sha: sha, event: "push", per_page: 100
               });
-              const runs = data.workflow_runs.filter(run =>
-                run.head_sha === sha && run.event === "push" && run.head_branch === "main");
-              const selected = required.map(name =>
-                runs.filter(run => run.name === name)
-                     .sort((a,b) => new Date(b.created_at) - new Date(a.created_at))[0]);
-              const failed = selected.find(run =>
-                run && run.status === "completed" && run.conclusion !== "success");
-              if (failed) {
-                core.setFailed("Required main workflow failed: " + failed.name + " " + failed.html_url);
+              const runs = data.workflow_runs.filter(r =>
+                r.head_sha === sha && r.event === "push" && r.head_branch === "main");
+              const groups = required.map(name => runs.filter(r => r.name === name));
+              if (groups.every(g => g.some(r => r.status === "completed" && r.conclusion === "success"))) {
+                const main = await github.rest.git.getRef({owner, repo, ref: "heads/main"});
+                if (main.data.object.sha !== sha) throw Error("main moved; refusing stale publication");
                 return;
               }
-              if (selected.every(run => run && run.status === "completed" && run.conclusion === "success")) {
-                passed = true;
-                break;
+              if (groups.some(g => g.length && g.every(r => r.status === "completed") &&
+                  !g.some(r => r.conclusion === "success"))) {
+                throw Error("A required exact-main workflow has no successful attempt");
               }
-              await sleep(15000);
+              await new Promise(resolve => setTimeout(resolve, 15000));
             }
-            if (!passed) {
-              core.setFailed("Timed out waiting for all three main push workflows on the exact candidate commit.");
-              return;
-            }
-            const main = await github.rest.git.getRef({owner, repo, ref: "heads/main"});
-            if (main.data.object.sha !== sha) {
-              core.setFailed("main moved from candidate " + sha + " to " + main.data.object.sha + "; refusing to publish stale assets.");
-              return;
-            }
-
-            let tagObject;
-            try {
-              const existingTag = await github.rest.git.getRef({owner, repo, ref: "tags/" + tag});
-              tagObject = existingTag.data.object;
-            } catch (error) {
-              if (error.status !== 404) throw error;
-              const {data: releases} = await github.rest.repos.listReleases({owner, repo, per_page: 100});
-              const orphanedDrafts = releases.filter(release =>
-                release.tag_name === tag && release.draft && release.prerelease &&
-                release.name === releaseName && release.html_url.includes("/untagged-"));
-              for (const release of orphanedDrafts) {
-                core.info("Removing unpublished untagged draft " + release.id +
-                          " left by the previous tag-creation failure.");
-                await github.rest.repos.deleteRelease({owner, repo, release_id: release.id});
-              }
-              const created = await github.rest.git.createRef({
-                owner, repo, ref: "refs/tags/" + tag, sha
-              });
-              tagObject = created.data.object;
-              core.info("Created immutable tag " + tag + " at exact main commit " + sha + ".");
-            }
-            while (tagObject.type === "tag") {
-              const annotated = await github.rest.git.getTag({owner, repo, tag_sha: tagObject.sha});
-              tagObject = annotated.data.object;
-            }
-            if (tagObject.sha !== sha) {
-              core.setFailed("Tag " + tag + " points to " + tagObject.sha + ", not candidate " + sha + ".");
-              return;
-            }
-
-            try {
-              const {data: existing} = await github.rest.repos.getReleaseByTag({owner, repo, tag});
-              if (!existing.draft || !existing.prerelease || existing.name !== releaseName) {
-                core.setFailed("A non-draft or mismatched release already exists for " + tag + "; refusing to overwrite.");
-                return;
-              }
-              core.setOutput("reuse_draft", "true");
-              core.info("Reusing the existing draft release for this exact immutable tag; downloaded asset verification follows.");
-            } catch (error) {
-              if (error.status !== 404) throw error;
-              core.setOutput("reuse_draft", "false");
-              core.info("No release exists for the exact tag; a new draft will be created.");
-            }
-        env:
-          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
-          RELEASE_TAG: v0.1.0-rc.1
-        with:
-          script: |
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
-            const sha = process.env.SOURCE_SHA;
-            const tag = process.env.RELEASE_TAG;
-            const required = [
-              "CppAppLab CI",
-              "CP7 Windows native foundation",
-              "CP7 Windows portable candidate"
-            ];
-            const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-            let passed = false;
-            for (let attempt = 0; attempt < 80; attempt++) {
-              const {data} = await github.rest.actions.listWorkflowRunsForRepo({
-                owner, repo, head_sha: sha, event: "push", per_page: 100
-              });
-              const runs = data.workflow_runs.filter(run =>
-                run.head_sha === sha && run.event === "push" && run.head_branch === "main");
-              const selected = required.map(name =>
-                runs.filter(run => run.name === name)
-                     .sort((a,b) => new Date(b.created_at) - new Date(a.created_at))[0]);
-              const failed = selected.find(run =>
-                run && run.status === "completed" && run.conclusion !== "success");
-              if (failed) {
-                core.setFailed("Required main workflow failed: " + failed.name + " " + failed.html_url);
-                return;
-              }
-              if (selected.every(run => run && run.status === "completed" && run.conclusion === "success")) {
-                passed = true;
-                break;
-              }
-              await sleep(15000);
-            }
-            if (!passed) {
-              core.setFailed("Timed out waiting for all three main push workflows on the exact candidate commit.");
-              return;
-            }
-            const main = await github.rest.git.getRef({owner, repo, ref: "heads/main"});
-            if (main.data.object.sha !== sha) {
-              core.setFailed("main moved from candidate " + sha + " to " + main.data.object.sha + "; refusing to publish stale assets.");
-              return;
-            }
-            try {
-              const existing = await github.rest.repos.getReleaseByTag({owner, repo, tag});
-              core.setFailed("Release " + tag + " already exists (id " + existing.data.id + "); refusing to overwrite.");
-              return;
-            } catch (error) {
-              if (error.status !== 404) throw error;
-            }
-            try {
-              const existingTag = await github.rest.git.getRef({owner, repo, ref: "tags/" + tag});
-              let object = existingTag.data.object;
-              while (object.type === "tag") {
-                const annotated = await github.rest.git.getTag({owner, repo, tag_sha: object.sha});
-                object = annotated.data.object;
-              }
-              if (object.sha !== sha) {
-                core.setFailed("Tag " + tag + " already points to " + object.sha + ", not candidate " + sha + ".");
-                return;
-              }
-              core.info("Reusing existing immutable tag " + tag + " at the exact candidate commit.");
-            } catch (error) {
-              if (error.status !== 404) throw error;
-              core.info("Tag " + tag + " is absent and may be created for this exact candidate.");
-            }
+            throw Error("Timed out waiting for exact-main CI");
 
       - name: Download the verified release dry-run assets from the triggering run
         uses: actions/download-artifact@v4
@@ -198,123 +64,145 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Verify release asset inventory and checksums before creating a draft
-        env:
-          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          test -f release-assets/CppAppLab-Windows-x64-lean-v0.1.0-rc.1.zip
-          test -f release-assets/RELEASE_MANIFEST.json
-          test -f release-assets/SHA256SUMS.txt
-          test -f release-assets/VERIFICATION_EVIDENCE.zip
-          (cd release-assets && sha256sum -c SHA256SUMS.txt)
-          python - <<'PY'
-          import json, os, zipfile
-          from pathlib import Path
-          root = Path("release-assets")
-          record = json.loads((root / "RELEASE_MANIFEST.json").read_text(encoding="utf-8"))
-          assert record["source_commit"] == os.environ["SOURCE_SHA"]
-          assert record["release_tag"] == "v0.1.0-rc.1" and record["stable"] is False
-          package = root / record["package"]["asset"]
-          with zipfile.ZipFile(package) as z:
-              assert z.testzip() is None
-              manifest = json.loads(z.read("package-manifest.json"))
-              assert manifest["source_commit"] == os.environ["SOURCE_SHA"]
-              assert manifest["status"] == "PUBLIC_PRERELEASE_NOT_STABLE"
-              assert manifest["release_tag"] == "v0.1.0-rc.1"
-              assert manifest["stable"] is False
-          print("[PASS] Draft release inputs are bound to the exact main commit.")
-          PY
+        run: python3 tests/verify_lean_release_assets.py release-assets "$SOURCE_SHA" "$RELEASE_TAG"
 
-      - name: Create a draft prerelease on the exact verified commit
-        if: steps.prepare.outputs.reuse_draft != 'true'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v0.1.0-rc.1
-          target_commitish: ${{ github.event.workflow_run.head_sha }}
-          name: CppAppLab v0.1.0-rc.1 — Windows x64 Lean
-          draft: true
-          prerelease: true
-          make_latest: false
-          fail_on_unmatched_files: true
-          files: release-assets/*
-          body: |
-            ## CppAppLab v0.1.0-rc.1 — Windows x64 Lean
-
-            - Native CppAppLab.exe launcher and teaching engine.
-            - External-toolchain profile: requires 64-bit Python 3.12+ and MSYS2 UCRT64.
-            - Windows acceptance: 101/101 classic contracts, 20/20 modern C++ experiments, 15/15 modern projects, and 101/101 native HTTP contracts.
-            - Extracted EXE Chromium edit/save/build/run/check and next-course unlock: PASS.
-            - Ubuntu 22.04 and 24.04 source-exchange acceptance: PASS.
-
-            This is a prerelease, not Stable. Ordinary-user Windows 10/11 validation and human learning assessment remain outstanding. See the included THIRD_PARTY_NOTICES.md, COURSE_CONTENT_PROVENANCE.md, LEAN_REVIEW_R1.md, RELEASE_MANIFEST.json, and VERIFICATION_EVIDENCE.zip.
-
-      - name: Download the draft release and verify the actual GitHub assets
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: v0.1.0-rc.1
-          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          mkdir -p downloaded-release
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir downloaded-release
-          (cd downloaded-release && sha256sum -c SHA256SUMS.txt)
-          python - <<'PY'
-          import json, os, zipfile
-          from pathlib import Path
-          root = Path("downloaded-release")
-          package = root / "CppAppLab-Windows-x64-lean-v0.1.0-rc.1.zip"
-          with zipfile.ZipFile(package) as z:
-              assert z.testzip() is None
-              m = json.loads(z.read("package-manifest.json"))
-              assert m["status"] == "PUBLIC_PRERELEASE_NOT_STABLE"
-              assert m["release_tag"] == "v0.1.0-rc.1"
-              assert m["source_commit"] == os.environ["SOURCE_SHA"]
-              assert m["stable"] is False
-          print("[PASS] Downloaded draft release assets match checksums and exact main commit.")
-          PY
-
-      - name: Publish the verified prerelease (never Stable)
+      - name: Create exact immutable tag and upload or resume a matching draft by release ID
+        id: draft
         uses: actions/github-script@v7
-        env:
-          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
         with:
           script: |
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
-            const tag = "v0.1.0-rc.1";
-            const source = process.env.SOURCE_SHA;
-            const {data: release} = await github.rest.repos.getReleaseByTag({owner, repo, tag});
-            if (!release.draft || !release.prerelease) {
-              core.setFailed("Expected an unpublished prerelease draft.");
-              return;
+            const fs = require("fs");
+            const crypto = require("crypto");
+            const {owner, repo} = context.repo;
+            const sha = process.env.SOURCE_SHA;
+            const tag = process.env.RELEASE_TAG;
+            const name = "CppAppLab " + tag + " — Windows x64 Lean";
+            const main = await github.rest.git.getRef({owner, repo, ref: "heads/main"});
+            if (main.data.object.sha !== sha) throw Error("main moved; refusing stale publication");
+            let object;
+            try {
+              object = (await github.rest.git.getRef({owner, repo, ref: "tags/" + tag})).data.object;
+            } catch (error) {
+              if (error.status !== 404) throw error;
             }
-            const {data: ref} = await github.rest.git.getRef({owner, repo, ref: "tags/" + tag});
-            let object = ref.object;
+            while (object?.type === "tag") {
+              object = (await github.rest.git.getTag({owner, repo, tag_sha: object.sha})).data.object;
+            }
+            if (object && object.sha !== sha) throw Error("Existing tag points to a different commit; never move it");
+            const releases = await github.paginate(github.rest.repos.listReleases, {owner, repo, per_page: 100});
+            const matches = releases.filter(r => r.tag_name === tag);
+            if (matches.length > 1) throw Error("Ambiguous release inventory");
+            let release = matches[0];
+            if (release && release.target_commitish !== sha) {
+              // Only remove the exact known unpublished orphan from the previous
+              // failed workflow, after the new candidate has passed every gate.
+              if (object || release.id !== 471135970 || !release.draft || !release.prerelease ||
+                  release.name !== name || !release.html_url.includes("/untagged-") ||
+                  release.target_commitish !== "01ffcad5b5f9b8190749956f77640b65614b9781") {
+                throw Error("Mismatched release exists; refusing to replace it");
+              }
+              await github.rest.repos.deleteRelease({owner, repo, release_id: release.id});
+              release = undefined;
+            }
+            if (!object) {
+              if (release && !release.draft) throw Error("Published release has no matching tag");
+              object = (await github.rest.git.createRef({owner, repo, ref: "refs/tags/" + tag, sha})).data.object;
+              if (object.sha !== sha) throw Error("Tag creation did not return the exact commit");
+            }
+            if (!release) {
+              release = (await github.rest.repos.createRelease({
+                owner, repo, tag_name: tag, target_commitish: sha, name,
+                draft: true, prerelease: true, make_latest: "false",
+                body: [
+                  "## CppAppLab " + tag + " — Windows x64 Lean",
+                  "",
+                  "- Native CppAppLab.exe launcher and teaching engine.",
+                  "- Requires external 64-bit Python 3.12+ and MSYS2 UCRT64.",
+                  "- Windows native courses 101/101, modern experiments 20/20, modern projects 15/15, native HTTP contracts 101/101.",
+                  "- Extracted EXE Chromium edit/save/build/run/check and next-course unlock: PASS.",
+                  "- Ubuntu 22.04 and 24.04 source exchange: PASS.",
+                  "",
+                  "Prerelease, not Stable. Ordinary-user Windows 10/11 and human learning assessment remain outstanding.",
+                  "See the included notices, provenance, release manifest, and verification evidence."
+                ].join("\n")
+              })).data;
+            }
+            if (release.tag_name !== tag || release.target_commitish !== sha ||
+                release.name !== name || !release.prerelease) throw Error("Release identity mismatch");
+            const names = fs.readdirSync("release-assets").sort();
+            const existing = await github.paginate(github.rest.repos.listReleaseAssets,
+              {owner, repo, release_id: release.id, per_page: 100});
+            if (existing.some(a => !names.includes(a.name))) throw Error("Unexpected existing asset");
+            for (const filename of names) {
+              const data = fs.readFileSync("release-assets/" + filename);
+              const hash = crypto.createHash("sha256").update(data).digest("hex");
+              const asset = existing.find(a => a.name === filename);
+              if (asset) {
+                if (asset.state !== "uploaded" || asset.size !== data.length ||
+                    (asset.digest && asset.digest !== "sha256:" + hash)) {
+                  throw Error("Existing asset differs; refusing overwrite: " + filename);
+                }
+                continue;
+              }
+              if (!release.draft) throw Error("Published release missing asset " + filename);
+              await github.rest.repos.uploadReleaseAsset({
+                owner, repo, release_id: release.id, name: filename, data,
+                headers: {"content-type": "application/octet-stream", "content-length": data.length}
+              });
+            }
+            core.setOutput("release_id", String(release.id));
+
+      - name: Download actual GitHub release assets by ID and compare every byte
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ steps.draft.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p downloaded-release
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?per_page=100" > assets.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          assets = json.loads(Path("assets.json").read_text())
+          expected = {p.name for p in Path("release-assets").iterdir()}
+          assert len(assets) == len(expected) and {a["name"] for a in assets} == expected
+          assert all(a["state"] == "uploaded" for a in assets)
+          PY
+          while IFS=$'\t' read -r asset_id asset_name; do
+            gh api "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" \
+              -H 'Accept: application/octet-stream' > "downloaded-release/$asset_name"
+            cmp "release-assets/$asset_name" "downloaded-release/$asset_name"
+          done < <(jq -r '.[] | [.id,.name] | @tsv' assets.json)
+          python3 tests/verify_lean_release_assets.py downloaded-release "$SOURCE_SHA" "$RELEASE_TAG"
+
+      - name: Publish verified prerelease by ID (never Stable)
+        uses: actions/github-script@v7
+        env:
+          RELEASE_ID: ${{ steps.draft.outputs.release_id }}
+        with:
+          script: |
+            const {owner, repo} = context.repo;
+            const sha = process.env.SOURCE_SHA;
+            const tag = process.env.RELEASE_TAG;
+            const id = Number(process.env.RELEASE_ID);
+            const main = await github.rest.git.getRef({owner, repo, ref: "heads/main"});
+            if (main.data.object.sha !== sha) throw Error("main moved; refusing stale publication");
+            let object = (await github.rest.git.getRef({owner, repo, ref: "tags/" + tag})).data.object;
             while (object.type === "tag") {
-              const annotated = await github.rest.git.getTag({owner, repo, tag_sha: object.sha});
-              object = annotated.data.object;
+              object = (await github.rest.git.getTag({owner, repo, tag_sha: object.sha})).data.object;
             }
-            if (object.sha !== source) {
-              core.setFailed("Release tag points to " + object.sha + ", expected " + source + ".");
-              return;
+            if (object.sha !== sha) throw Error("Tag does not point to exact main commit");
+            const {data: release} = await github.rest.repos.getRelease({owner, repo, release_id: id});
+            if (release.tag_name !== tag || release.target_commitish !== sha || !release.prerelease) {
+              throw Error("Release identity mismatch");
             }
-            const expected = [
-              "COURSE_CONTENT_PROVENANCE.md",
-              "CppAppLab-Windows-x64-lean-v0.1.0-rc.1.zip",
-              "LEAN_REVIEW_R1.md",
-              "RELEASE_MANIFEST.json",
-              "SHA256SUMS.txt",
-              "THIRD_PARTY_NOTICES.md",
-              "VERIFICATION_EVIDENCE.zip"
-            ].sort();
-            const actual = release.assets.map(asset => asset.name).sort();
-            if (JSON.stringify(actual) !== JSON.stringify(expected)) {
-              core.setFailed("Release asset inventory mismatch: " + actual.join(", "));
-              return;
+            if (release.draft) {
+              await github.rest.repos.updateRelease({
+                owner, repo, release_id: id, draft: false, prerelease: true, make_latest: "false"
+              });
             }
-            const {data: published} = await github.rest.repos.updateRelease({
-              owner, repo, release_id: release.id, draft: false, prerelease: true
-            });
-            if (published.draft || !published.prerelease) {
-              core.setFailed("Release did not publish as a prerelease.");
-              return;
+            const {data: published} = await github.rest.repos.getRelease({owner, repo, release_id: id});
+            if (published.draft || !published.prerelease || !published.published_at) {
+              throw Error("Release was not published as a prerelease");
             }
-            core.info("Published " + tag + " at " + source + ": " + published.html_url);
+            core.info("Published " + tag + " at " + sha + ": " + published.html_url);

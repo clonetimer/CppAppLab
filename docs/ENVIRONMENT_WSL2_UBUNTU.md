@@ -1,8 +1,8 @@
-# Development Environment: WSL2 + Ubuntu 22.04 / 24.04
+# Ubuntu 22.04 / 24.04 Development Environment (Native or WSL2)
 
-This is the supported source-build environment for CppAppLab: Windows 11 + WSL2 + Ubuntu 22.04 LTS or Ubuntu 24.04 LTS.
+This is the supported Linux source-build and learner-package environment for CppAppLab: native Ubuntu 22.04 LTS or Ubuntu 24.04 LTS x86_64, and the same Ubuntu releases under WSL2 on Windows. The Linux learner package supports all 25 formal W1-W9 tasks in either Ubuntu environment.
 
-For the shortest first-use path, clone the repository in Ubuntu and run bash scripts/quickstart.sh. The script checks required packages, offers to install missing dependencies, builds the platform, runs its tests, and opens the interactive learning home. The detailed manual setup remains below.
+For the shortest first-use path on native Ubuntu or WSL2 Ubuntu, clone the repository and run bash scripts/quickstart.sh. The script checks required packages, offers to install missing dependencies, builds the platform, runs its tests, and opens the interactive learning home. The detailed manual setup remains below.
 
 ## 1. Verify WSL2 from Windows
 

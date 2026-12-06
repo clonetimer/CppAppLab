@@ -68,6 +68,8 @@ install -m 0644 "$ROOT/LICENSE" "$LEARNER_ROOT/LICENSE"
 install -m 0755 "$BINARY" "$LEARNER_ROOT/bin/cppapplab.bin"
 cp -a "$ROOT/course" "$LEARNER_ROOT/course"
 cp -a "$ROOT/labs" "$LEARNER_ROOT/labs"
+# Fixed learner CMake acceptance helpers are part of the relocatable package.
+cp -a "$ROOT/cmake" "$LEARNER_ROOT/cmake"
 # Ship only runtime web assets and the existing loopback service, not tests/caches.
 mkdir -p "$LEARNER_ROOT/web/server" "$LEARNER_ROOT/web/ui"
 install -m 0644 "$ROOT"/web/server/*.py "$LEARNER_ROOT/web/server/"

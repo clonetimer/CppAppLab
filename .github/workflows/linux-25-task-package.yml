@@ -13,7 +13,9 @@ on:
       - 'scripts/package_release.sh'
       - 'scripts/smoke_learner_package.sh'
       - 'tests/test_linux_25_task_package.py'
+      - 'tests/linux_release_assets.py'
       - '.github/workflows/linux-25-task-package.yml'
+      - '.github/workflows/publish-linux-prerelease.yml'
   push:
     branches: [main]
     paths:
@@ -27,7 +29,9 @@ on:
       - 'scripts/package_release.sh'
       - 'scripts/smoke_learner_package.sh'
       - 'tests/test_linux_25_task_package.py'
+      - 'tests/linux_release_assets.py'
       - '.github/workflows/linux-25-task-package.yml'
+      - '.github/workflows/publish-linux-prerelease.yml'
   workflow_dispatch:
 
 permissions:

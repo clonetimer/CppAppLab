@@ -11,7 +11,14 @@
 #include <system_error>
 #include <utility>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <sys/stat.h>
+#endif
 
 using namespace cppapplab::http;
 
@@ -258,8 +265,32 @@ TEST(SecureStaticRootAcceptanceTest, RejectsIntermediateDirectorySymlink) {
 
 TEST(SecureStaticRootAcceptanceTest, RejectsFifoWithoutBlocking) {
     TemporaryTree tree;
+#ifdef _WIN32
+    // NPFS pipes cannot be created as entries in an NTFS directory. Exercise
+    // a real live pipe as a rejected document root, and ensure a request cannot
+    // resolve the pipe or a DOS device through the disk root.
+    const std::wstring pipe_name =
+        LR"(\\.\pipe\cppapplab-static-root-)" +
+        std::to_wstring(::GetCurrentProcessId()) + L"-" +
+        std::to_wstring(std::chrono::steady_clock::now().time_since_epoch().count());
+    const HANDLE pipe = ::CreateNamedPipeW(pipe_name.c_str(), PIPE_ACCESS_DUPLEX,
+                                           PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_NOWAIT,
+                                           1, 4096, 4096, 0, nullptr);
+    ASSERT_NE(pipe, INVALID_HANDLE_VALUE);
+    const auto close_pipe = [](void* handle) { (void)::CloseHandle(handle); };
+    const std::unique_ptr<void, decltype(close_pipe)> guard(pipe, close_pipe);
+    EXPECT_THROW((StaticFileHandler{std::filesystem::path(pipe_name)}), std::system_error);
+    StaticFileHandler handler(tree.root());
+    EXPECT_EQ(handler.handle(make_request("GET", "/NUL")).status_code, 404);
+    EXPECT_EQ(handler.handle(make_request("GET", "/CON")).status_code, 404);
+    EXPECT_EQ(handler.handle(make_request("GET", "/pipe/" +
+                  std::filesystem::path(pipe_name).filename().string())).status_code, 404);
+    // A real non-regular disk entry must also be rejected at the original path.
+    std::filesystem::create_directory(tree.root() / "events");
+#else
     const auto fifo = tree.root() / "events";
     ASSERT_EQ(::mkfifo(fifo.c_str(), 0600), 0);
+#endif
     const HttpResponse response =
         StaticFileHandler(tree.root()).handle(make_request("GET", "/events"));
     EXPECT_EQ(response.status_code, 404);
@@ -288,6 +319,10 @@ TEST(SecureStaticRootAcceptanceTest, KeepsRootDirectoryDescriptorAcrossRename) {
     StaticFileHandler handler(tree.root());
     const auto moved = tree.base() / "renamed-root";
     std::filesystem::rename(tree.root(), moved);
+#ifdef _WIN32
+    // A replacement directory at the old pathname must not change the pinned root.
+    tree.write("index.html", "replacement must not be served");
+#endif
 
     const HttpResponse response = handler.handle(make_request("GET", "/index.html"));
     EXPECT_EQ(response.status_code, 200);

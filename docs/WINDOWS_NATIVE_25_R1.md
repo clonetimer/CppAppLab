@@ -101,3 +101,13 @@ PR #110 分支已基于 Linux RC.2 main 安全重放，当前仍为 Draft。包�
 
 - Reference load probe 使用 Winsock 2.2 生命周期 RAII、SOCKET 全宽、WSASocketW 非继承句柄、ioctlsocket(FIONBIO)、WSAPoll、SO_ERROR、原生 send/recv 错误码，保持每客户并发/持久连接、原超时、指标汇总及请求失败计数。
 - 原 Linux socket/poll 非阻塞机制保持；Windows fixture 的无监听端口负测试持有独立 Winsock runtime 与真实 loopback socket。CMake 仅 Windows 加 ws2_32；原 5 项测试名称和断言不改，不计入 PASS，需双平台 CI。
+
+## 2026-12-07 第四次复核：24/25 参考夹具，583/617
+
+- PR #110 Draft，head `d2184adc47134dedef38a52ef3389663a508b627`，main/base `3953de823f532b6571280fb6dcc4c54d602f83dc`（compare identical）。
+- [探针 47675675158](https://github.com/clonetimer/CppAppLab/actions/runs/47675675158) 实际下载 [artifact 15998643977](https://github.com/clonetimer/CppAppLab/actions/runs/47675675158/artifacts/15998643977)，SHA-256 `f54224312fb201688ee0f3752c6d5daf84084e1a9a15493eb28e323943669736` 与 GitHub digest 一致；JSON source_commit `37763de652eab5023f1d29529690542d24fb568f` 为 PR 合成检出。24/25、583/617；Server 34/34、Keep-Alive 8/8、Operational Load 5/5 新通过。双 Ubuntu W5 job 成功。
+- [主 CI 47675675185](https://github.com/clonetimer/CppAppLab/actions/runs/47675675185)、[Linux 解压 47675675159](https://github.com/clonetimer/CppAppLab/actions/runs/47675675159) 双平台 25/25、617/617、[Foundation 47675675143](https://github.com/clonetimer/CppAppLab/actions/runs/47675675143)、[Portable 47675675152](https://github.com/clonetimer/CppAppLab/actions/runs/47675675152) 均成功。Windows 产品门禁仍 5/25。
+- 唯一剩余参考夹具 W9 Static Root 0/34，build.log 中 static_file_handler.cpp:139/143/197 的 openat/O_NOFOLLOW/O_DIRECTORY/O_NONBLOCK/O_CLOEXEC 与 fixture:262 的 mkfifo 不可用。
+- 候选实现：CreateFileW 持有原始根 HANDLE（FILE_SHARE_DELETE、OPEN_REPARSE_POINT），NtCreateFile RootDirectory 单组件相对打开，拒绝重解析点、ADS/分隔符、非磁盘/非普通文件；不采用路径重建或 canonical 前缀检查。UTF-8 转 UTF-16，ReadFile 按原始字节数及增长检查限额。Linux 原实现保留。
+- Windows NPFS 命名管道无法像 POSIX FIFO 一样直接创建为 NTFS 子项；保留原 Linux mkfifo 测试，Windows 同一正式合同使用真实命名管道根拒绝、DOS 设备名和管道路径拒绝、非普通磁盘子项拒绝。重命名合同增加旧路径被替换目录的验证。此平台映射及 Windows symlink 创建权限须实际 CI 验证，不提前计 PASS。Windows stale worker SOCKET 数值复用合同等价性仍未完全证明。
+- 候选尚未经 Windows 编译/运行验证；禁止合并 main、发布或更改 Linux RC.2。微软 API 参考：https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntcreatefile 和 https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew 。

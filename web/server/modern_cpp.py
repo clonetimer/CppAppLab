@@ -29,7 +29,7 @@ def native_compiler() -> Path | None:
         # in-prefix target so the native process checker never mistakes a
         # trusted compiler link for a learner-state reparse point.
         compiler = (compiler_bin / "g++.exe").resolve(strict=True)
-        if (compiler.parent != compiler_bin or not compiler.is_file() or
+        if (not compiler.is_relative_to(prefix) or not compiler.is_file() or
                 not (prefix / "include/wchar.h").is_file() or
                 not (prefix / "include/windows.h").is_file()):
             return None
@@ -302,7 +302,9 @@ def run(topic_id: str, variant: str,
                 return dict(result, status="TOOLCHAIN_UNAVAILABLE",
                             expected="Native x86_64-w64-mingw32 compiler target required")
         dialect = "-std=c++20" if topic["standard"] == 20 else ("-std=c++23" if native else "-std=c++2b")
-        sysroot_flags = ["--sysroot=" + selected.parent.parent.as_posix()] if selected is not None else []
+        sysroot = (Path(os.environ["CPPAPPLAB_NATIVE_SYSROOT"]).resolve(strict=True)
+                   if selected is not None else None)
+        sysroot_flags = ["--sysroot=" + sysroot.as_posix()] if sysroot is not None else []
         (root / "feature.cpp").write_text(feature_source(topic), encoding="utf-8")
         feature = step("feature-check", [compiler, *sysroot_flags, dialect, "-fsyntax-only", "feature.cpp"], 15)
         if not successful(feature):

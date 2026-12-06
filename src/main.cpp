@@ -49,8 +49,11 @@ int run_native_modern_step(const std::vector<std::string>& args) {
         const auto canonical_sysroot = fs::canonical(*sysroot);
         const auto compiler_bin = fs::canonical(canonical_sysroot / "bin");
         const auto compiler = fs::canonical(compiler_bin / "g++.exe");
+        const auto relative_compiler = compiler.lexically_relative(canonical_sysroot);
+        const auto first_compiler_component = relative_compiler.begin();
         if (!fs::is_directory(canonical_sysroot) || !fs::is_directory(compiler_bin) ||
-            compiler.parent_path() != compiler_bin || !fs::is_regular_file(compiler) ||
+            relative_compiler.empty() || first_compiler_component == relative_compiler.end() ||
+            *first_compiler_component == fs::path("..") || !fs::is_regular_file(compiler) ||
             !fs::is_regular_file(canonical_sysroot / "include/wchar.h") ||
             !fs::is_regular_file(canonical_sysroot / "include/windows.h")) {
             throw std::runtime_error("Incomplete selected native compiler.");

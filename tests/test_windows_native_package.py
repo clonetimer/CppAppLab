@@ -95,7 +95,6 @@ def verify(archive: Path, external_prefix: Path | None = None,
                 selected_compiler = modern_cpp.native_compiler()
                 expected_compiler = (prefix / "bin/g++.exe").resolve(strict=True)
                 assert selected_compiler == expected_compiler
-                assert selected_compiler.parent == (prefix / "bin").resolve(strict=True)
             finally:
                 if previous_sysroot is None:
                     os.environ.pop("CPPAPPLAB_NATIVE_SYSROOT", None)

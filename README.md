@@ -1,6 +1,6 @@
 # CppAppLab
 
-> **当前主线：Linux 原生 25/25 学习者发行版优先。** Ubuntu 22.04 LTS 与 Ubuntu 24.04 LTS 均有预编译 CLI 学习包基础；本阶段补齐解压后 25 个正式任务逐课 starter FAIL → reference PASS 的 617 项完整验收，并验证本地浏览器工作台。Windows 原生 25/25 已明确延期，保留独立 Draft PR #110，不作为 Linux 发行阻塞项。
+> **当前主线：Linux 原生 25/25 学习者发行版优先。** Ubuntu 22.04 LTS 与 Ubuntu 24.04 LTS 均有预编译 CLI 学习包基础；本阶段补齐解压后 25 个正式任务逐课记录 starter 的初始 PASS/FAIL，再要求 reference 版本通过 617 项完整验收，并验证本地浏览器工作台。Windows 原生 25/25 已明确延期，保留独立 Draft PR #110，不作为 Linux 发行阻塞项。
 
 **CppAppLab** is a hands-on C++ learning and engineering-practice platform. It takes a learner from the first C++ program to maintainable systems software, concurrent programs, TCP services, and an HTTP/1.1 server.
 

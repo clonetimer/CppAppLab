@@ -40,7 +40,7 @@ python3 tests/test_linux_25_task_package.py "$archive" --output dist/linux-25-ev
 ## 25-task package acceptance
 
 The Linux release workflow extracts and relocates the actual learner archive, then runs each formal task in prerequisite order. It requires:
-1. The untouched learner starter to fail the fixed formal check.
+1. The untouched learner starter to produce a valid formal PASS or FAIL with the exact contract count; some lessons intentionally provide a complete runnable example.
 2. The package's separate reference solution to pass the same fixed check.
 3. The exact contract count in `course/tasks.tsv` to pass.
 4. All 25 tasks and 617 fixed checks to pass on both Ubuntu versions.

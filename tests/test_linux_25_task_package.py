@@ -134,10 +134,15 @@ def main() -> int:
                 raise AssertionError(f"{task_id}: failed to create real learner workspace")
             starter = run([str(launcher), "check", str(workspace)], package, env,
                           task_log / "starter-check.log", 300)
-            starter_failed = starter.returncode != 0 and "Result: FAIL" in starter.stdout
-            result["starter"] = "FAIL_AS_EXPECTED" if starter_failed else "UNEXPECTED_PASS_OR_ERROR"
-            if not starter_failed:
-                raise AssertionError(f"{task_id}: starter did not produce a genuine formal FAIL; inspect {task_log}/starter-check.log")
+            starter_match = re.search(r"Result:\\s*(PASS|FAIL)", starter.stdout)
+            starter_count = re.search(r"Acceptance:\\s*(\\d+)\\s*/\\s*(\\d+)", starter.stdout)
+            if starter.returncode not in (0, 1) or starter_match is None or starter_count is None:
+                raise AssertionError(f"{task_id}: starter check did not return a formal PASS/FAIL result; inspect {task_log}/starter-check.log")
+            starter_total = int(starter_count.group(2))
+            if starter_total != expected:
+                raise AssertionError(f"{task_id}: starter reported {starter_total} checks, expected {expected}; inspect {task_log}/starter-check.log")
+            result["starter"] = starter_match.group(1)
+            result["starter_passed_contracts"] = int(starter_count.group(1))
             copied = []
             for relative in source_list.split(";"):
                 source = reference_path(package, row, relative)
@@ -177,7 +182,7 @@ def main() -> int:
                 "tasks": results,
             }
             (output / "linux-25-task-acceptance.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
-            print(f"[PASS] {index:02d}/25 {task_id}: starter FAIL, reference {actual}/{expected}", flush=True)
+            print(f"[PASS] {index:02d}/25 {task_id}: starter {result['starter']}, reference {actual}/{expected}", flush=True)
 
         progress = run([str(launcher), "progress"], package, env, output / "progress.log")
         if progress.returncode:
@@ -193,10 +198,12 @@ def main() -> int:
             "package": archive.name, "package_sha256": archive_hash,
             "formal_tasks": 25, "passed_tasks": 25,
             "formal_contracts": 617, "passed_contracts": passed_contracts,
-            "starter_failures": 25, "reference_passes": 25, "tasks": results,
+            "starter_passes": sum(x["starter"] == "PASS" for x in results),
+            "starter_failures": sum(x["starter"] == "FAIL" for x in results),
+            "reference_passes": 25, "tasks": results,
         }
         (output / "linux-25-task-acceptance.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
-        print("[PASS] Linux learner package: 25/25 starter FAIL -> reference PASS; 617/617 formal contracts.", flush=True)
+        print(f"[PASS] Linux learner package: 25/25 reference PASS; {sum(x['starter'] == 'PASS' for x in results)} starter PASS, {sum(x['starter'] == 'FAIL' for x in results)} starter FAIL; 617/617 formal contracts.", flush=True)
     return 0
 
 if __name__ == "__main__":

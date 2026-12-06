@@ -18,12 +18,12 @@ The published `v0.1.0-rc.1` Windows release is not overwritten. Linux packages w
 
 The new `tests/test_linux_25_task_package.py` tests the extracted and relocated learner archive, not the source checkout. For each task, in prerequisite order:
 1. Start the task through the packaged executable and create a real learner workspace.
-2. Run the untouched learner starter and require a genuine formal FAIL.
+2. Run the untouched learner starter and record its genuine formal PASS or FAIL. Some lessons intentionally ship a complete runnable example, so an initial PASS is valid; the harness must not manufacture a failure.
 3. Copy only the declared source files from the package's separate reference baseline.
 4. Run the package's fixed formal check and require the exact frozen task contract to pass.
-5. Record task ID, starter result, reference result, test count, source commit, package SHA-256, and logs.
+5. Record task ID, initial result, reference result, test count, source commit, package SHA-256, and logs.
 
-The acceptance gate is **25/25 starter FAIL → reference PASS and 617/617 fixed formal contracts** on both Ubuntu versions. Existing relocated browser-workbench smoke tests remain mandatory. The Windows-specific W1-W4 gate is not used as a substitute.
+The acceptance gate is **25/25 reference PASS and 617/617 fixed formal contracts** on both Ubuntu versions. Initial starter outcomes are reported, not artificially forced to FAIL. Existing relocated browser-workbench smoke tests remain mandatory. The Windows-specific W1-W4 gate is not used as a substitute.
 
 ## Build locally
 

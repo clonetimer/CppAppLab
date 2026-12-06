@@ -197,10 +197,15 @@ def prepare(args: argparse.Namespace) -> None:
         for path in sorted(candidate_dir.rglob("*")):
             if path.is_file() and path != archive:
                 z.write(path, "windows-candidate/" + path.relative_to(candidate_dir).as_posix())
-        for root, prefix in ((aux, "toolchain-evidence"), (source_exchange, "source-exchange")):
-            for path in sorted(root.rglob("*")):
-                if path.is_file():
-                    z.write(path, prefix + "/" + path.relative_to(root).as_posix())
+        # Never include the full portable candidate ZIP: it is a separate
+        # large distribution profile and is not approved for this lean release.
+        for name in ("acquisition-replay.json", "redistribution-evidence.json"):
+            path = aux / name
+            if path.is_file():
+                z.write(path, "toolchain-evidence/" + name)
+        for path in sorted(source_exchange.rglob("*")):
+            if path.is_file():
+                z.write(path, "source-exchange/" + path.relative_to(source_exchange).as_posix())
     docs = {
         "THIRD_PARTY_NOTICES.md": repo_root / "THIRD_PARTY_NOTICES.md",
         "COURSE_CONTENT_PROVENANCE.md": repo_root / "docs/COURSE_CONTENT_PROVENANCE.md",

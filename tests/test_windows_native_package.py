@@ -21,6 +21,10 @@ import urllib.error
 import urllib.request
 import zipfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+from package_windows_lean import add_verified_bytes, add_verified_file
+from package_windows_native import Archive
+
 
 def verify_extract(archive: Path, destination: Path, *, external: bool = False) -> dict:
     with zipfile.ZipFile(archive) as z:
@@ -498,6 +502,33 @@ def verify(archive: Path, external_prefix: Path | None = None,
                     stop(proc)
 
 
+
+def verify_lean_archive_dedup() -> None:
+    with tempfile.TemporaryDirectory(prefix="cppapplab-lean-dedup-") as tmp:
+        root = Path(tmp)
+        source = root / "provenance.md"
+        source.write_bytes(b"identical provenance bytes")
+        archive_path = root / "dedup.zip"
+        archive = Archive(archive_path)
+        add_verified_file(archive, "docs/COURSE_CONTENT_PROVENANCE.md", source, root)
+        add_verified_file(archive, "docs/COURSE_CONTENT_PROVENANCE.md", source, root)
+        add_verified_bytes(archive, "docs/COURSE_CONTENT_PROVENANCE.md",
+                           b"identical provenance bytes")
+        try:
+            add_verified_bytes(archive, "docs/COURSE_CONTENT_PROVENANCE.md",
+                               b"different content must never overwrite")
+        except RuntimeError as error:
+            assert "Conflicting duplicate archive entry" in str(error)
+        else:
+            raise AssertionError("Conflicting duplicate content was accepted")
+        archive.finish({"status": "unit-test"})
+        with zipfile.ZipFile(archive_path) as result:
+            names = result.namelist()
+            assert names.count("docs/COURSE_CONTENT_PROVENANCE.md") == 1
+            assert result.read("docs/COURSE_CONTENT_PROVENANCE.md") == b"identical provenance bytes"
+    print("[PASS] Lean archive dedup: identical file reused; conflicting bytes rejected.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
@@ -506,4 +537,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if (args.external_prefix is None) != (args.external_python is None):
         parser.error("Specify both external paths or neither.")
+    verify_lean_archive_dedup()
     verify(args.archive.resolve(), args.external_prefix, args.external_python)

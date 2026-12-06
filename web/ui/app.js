@@ -1864,7 +1864,7 @@
     $("modern-close").disabled = modernState.busy;
     $("modern-start").textContent = meta?.execution_available === false ? "原生执行尚待验证" : record ? "项目已打开" : "打开学习项目";
     $("modern-profile").textContent = meta?.execution_available === false ? meta.environment_reason : meta ? "C++" + meta.standard + " · " +
-      (meta.compiler_profile === "linux-gcc13" || !meta.compiler_profile ? "独立 GCC 13" : meta.compiler_profile) + " · " +
+      ({ "linux-gcc13": "独立 GCC 13", "native-windows-bundled-gcc16": "Windows 随包 GCC 16.2.0", "native-windows-external-gcc16": "Windows 外部 GCC 16.2.0" }[meta.compiler_profile] || meta.compiler_profile || "独立 GCC 13") + " · " +
       meta.count + " 项固定 GoogleTest · " + (meta.toolchain_present ?
         "运行时核验工具链" : "缺少 g++-13；Ubuntu 24.04 可安装 g++-13、cmake 和 libgtest-dev 后刷新网页") : "";
     $("modern-task").textContent = meta ? (state.lessonLanguage === "en" ? meta.en : meta.zh) : "";

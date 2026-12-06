@@ -42,6 +42,7 @@ def package(root: Path, full: Path, prefix: Path, out: Path) -> Path:
     fixed = {"CppAppLab.exe", "bin/cppapplab.exe", "start-native.py",
              "LICENSE", "README-REPOSITORY.md", "docs/CP7_WINDOWS_HANDOVER.md",
              "docs/CP7_WINDOWS_REDISTRIBUTION.md", "docs/PRODUCTIZATION_R1.md",
+             "docs/COURSE_CONTENT_PROVENANCE.md",
              "provenance/acquisition-replay.json", "provenance/ucrt64-archives.json",
              "provenance/ucrt64-versions.json"}
     out.mkdir(parents=True, exist_ok=True)

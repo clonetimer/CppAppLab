@@ -29,6 +29,9 @@ def verify_extract(archive: Path, destination: Path) -> dict:
         assert "CppAppLab.exe" in manifest["files"]
         assert "docs/CP7_WINDOWS_HANDOVER.md" in manifest["files"]
         assert "docs/CP7_WINDOWS_REDISTRIBUTION.md" in manifest["files"]
+        assert "docs/COURSE_CONTENT_PROVENANCE.md" in manifest["files"]
+        assert "provenance/course-content-provenance.json" in manifest["files"]
+        assert "THIRD_PARTY_NOTICES.md" in manifest["files"]
         assert "Native independent classic knowledge experiments are read-only." in manifest["limits"]
         entries = [info.filename for info in z.infolist()]
         assert len({entry.casefold() for entry in entries}) == len(entries)
@@ -49,7 +52,18 @@ def verify_extract(archive: Path, destination: Path) -> dict:
                     target.write(chunk)
             if name != "package-manifest.json":
                 assert manifest["files"][name] == {"sha256": h.hexdigest(), "bytes": count}, name
-    print(f"[PASS] Extracted and verified {len(manifest['files'])} package files.")
+    runtime_review = json.loads((destination / "provenance/linked-runtime-review.json").read_text(encoding="utf-8"))
+    assert runtime_review["status"] == "NOTICE_FILES_INCLUDED_REVIEW_REQUIRED"
+    assert runtime_review["static_runtime_review"] == "NOTICES_INCLUDED_PENDING_FINAL_SCOPE_REVIEW"
+    for name, record in runtime_review["runtime_notice_files"].items():
+        assert name in manifest["files"]
+        data = (destination / name).read_bytes()
+        assert len(data) == record["bytes"]
+        assert hashlib.sha256(data).hexdigest() == record["sha256"]
+    provenance = json.loads((destination / "provenance/course-content-provenance.json").read_text(encoding="utf-8"))
+    assert provenance["owner_statement"]["status"] == "OWNER_CONFIRMED_AI_GENERATED"
+    assert provenance["source_file"]["sha256"] == "bc342d7bf5736006f21285b3f46b7305e157e81560cf86d58038dec4adb0986f"
+    print(f"[PASS] Extracted and verified {len(manifest['files'])} package files plus runtime notices and course provenance.")
     return manifest
 
 

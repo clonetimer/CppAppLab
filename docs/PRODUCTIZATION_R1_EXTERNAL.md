@@ -17,3 +17,10 @@ The external profile requires explicit absolute Python and UCRT64 paths, Python 
 ## Current lean acceptance and publication gate
 
 The actual external-toolchain ZIP and extracted root EXE teaching acceptance passed on 2026-12-06. See [LEAN_REVIEW_R1.md](LEAN_REVIEW_R1.md) for the artifact-bound inventory, PE imports, source-material rights finding, runtime notice requirements and exact remaining publication gates. PR #106 remains draft; main is unchanged. Do not merge or publish until the source-material rights and linked-runtime notices are resolved and the final candidate is rebuilt.
+
+
+## Owner source confirmation and runtime notice completion
+
+On 2026-12-06 the owner confirmed the W1-W8 source `快速C++.md` was AI-generated at the owner's request. The source file and its byte-identical duplicate have the same SHA-256 and are not included in the lean package. Exact provenance is recorded in `docs/COURSE_CONTENT_PROVENANCE.md`.
+
+The lean packager now includes hash-pinned GCC Runtime Library Exception/GPL, MinGW-w64 runtime/CRT/header, and winpthreads notice texts copied from the exact frozen full candidate. The teaching engine's dynamic `libgcc_s_seh-1.dll` and `libstdc++-6.dll` remain external user-installed UCRT64 dependencies; the root launcher statically links its GCC runtime. Notice inclusion does not replace final human review of the precise link scope or the AI-generated lesson content.

@@ -6,6 +6,7 @@ asset review is a separate public release gate, not a claim made by this tool.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -58,7 +59,8 @@ def package(root: Path, full: Path, prefix: Path, out: Path) -> Path:
             full_candidate_sha256=expected_sha,
             limits=original["limits"] + [
                 "External Python and UCRT64 required; no compiler or Python distribution included.",
-                "Linked runtime and course asset redistribution review remains open.",
+                "Owner confirmed AI-generated source provenance is recorded; final source/asset review remains required.",
+                "GCC/MinGW static-runtime notices are included; final component-scope review remains required.",
             ],
         )
         dest = out / f"CppAppLab-Windows-x64-v{manifest['version']}-{commit[:12]}-lean-candidate.zip"
@@ -73,9 +75,15 @@ def package(root: Path, full: Path, prefix: Path, out: Path) -> Path:
                 "README.md": "packaging/windows/LEAN-README.md",
                 "cppapplab.cmd": "packaging/windows/lean-cppapplab.cmd",
                 "Start-CppAppLab.cmd": "packaging/windows/lean-start.cmd",
+                "THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
                 "docs/PRODUCTIZATION_R1_EXTERNAL.md": "docs/PRODUCTIZATION_R1_EXTERNAL.md",
+                "docs/COURSE_CONTENT_PROVENANCE.md": "docs/COURSE_CONTENT_PROVENANCE.md",
             }.items():
                 archive.file(name, root / path, root)
+            course_provenance_path = root / "provenance/course-content-provenance.json"
+            course_provenance = course_provenance_path.read_bytes()
+            archive.bytes("provenance/course-content-provenance.json", course_provenance)
+            course_provenance_sha256 = hashlib.sha256(course_provenance).hexdigest()
             archive.bytes("EXTERNAL_TOOLCHAIN", b"external-toolchain\n")
             archive.bytes("BUILD-INFO.txt", (
                 f"CppAppLab {manifest['version']}\nSource: {commit}\n"
@@ -104,15 +112,94 @@ def package(root: Path, full: Path, prefix: Path, out: Path) -> Path:
                             re.search(r"libgcc|libstdc\+\+|libwinpthread", d, re.I) for d in dlls):
                         raise RuntimeError("Root launcher requires an external GCC DLL.")
                     imports[name] = {"sha256": archive.files[name]["sha256"], "dlls": dlls}
+            # Copy exact notice texts from the same frozen MSYS2 toolchain
+            # archive used to build this full candidate. Pin the content hashes:
+            # a changed toolchain must trigger a deliberate notice review.
+            notice_specs = {
+                "third_party_licenses/GCC-Runtime-Library-Exception-3.1.txt": {
+                    "sources": ["toolchain/share/licenses/gcc/COPYING.RUNTIME",
+                                "toolchain/share/licenses/libgcc/COPYING.RUNTIME",
+                                "toolchain/share/licenses/libstdc++/COPYING.RUNTIME"],
+                    "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",
+                    "license": "GPL-3.0-or-later WITH GCC-exception-3.1",
+                },
+                "third_party_licenses/GPL-3.0.txt": {
+                    "sources": ["toolchain/share/licenses/gcc/COPYING3",
+                                "toolchain/share/licenses/libgcc/COPYING3",
+                                "toolchain/share/licenses/libstdc++/COPYING3"],
+                    "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+                    "license": "GPL-3.0-or-later (with the separate GCC Runtime Library Exception)",
+                },
+                "third_party_licenses/MinGW-w64-runtime-notices.txt": {
+                    "sources": ["toolchain/share/licenses/crt/COPYING.MinGW-w64-runtime.txt",
+                                "toolchain/share/licenses/headers/COPYING.MinGW-w64-runtime.txt"],
+                    "sha256": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f",
+                    "license": "Multiple notices; see the included text",
+                },
+                "third_party_licenses/MinGW-w64-COPYING.txt": {
+                    "sources": ["toolchain/share/licenses/crt/COPYING.MinGW-w64.txt",
+                                "toolchain/share/licenses/headers/COPYING.MinGW-w64.txt"],
+                    "sha256": "f38e6194bd3bfa1b654f118e5acefe0aead437bbe669eee43957ccc65a7127f1",
+                    "license": "Multiple notices; see the included text",
+                },
+                "third_party_licenses/MinGW-w64-CRT-COPYING.txt": {
+                    "sources": ["toolchain/share/licenses/crt/COPYING",
+                                "toolchain/share/licenses/headers/COPYING"],
+                    "sha256": "99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f",
+                    "license": "Zope Public License 2.1",
+                },
+                "third_party_licenses/Winpthreads-COPYING.txt": {
+                    "sources": ["toolchain/share/licenses/winpthreads/COPYING"],
+                    "sha256": "63263614cdd29f2f93cba85e992f041b31f9fc7b4033692f31269489a8a1b177",
+                    "license": "MIT AND BSD-3-Clause notices",
+                },
+            }
+            runtime_notice_records = {}
+            for destination, spec in notice_specs.items():
+                candidates = [source.read(name) for name in spec["sources"]]
+                if not candidates or any(candidate != candidates[0] for candidate in candidates[1:]):
+                    raise RuntimeError("Duplicate runtime notice copies differ: " + destination)
+                content = candidates[0]
+                actual = hashlib.sha256(content).hexdigest()
+                if actual != spec["sha256"]:
+                    raise RuntimeError("Runtime notice hash changed; review required: " + destination)
+                archive.bytes(destination, content)
+                runtime_notice_records[destination] = {
+                    "sha256": actual, "bytes": len(content),
+                    "source_paths": spec["sources"], "license": spec["license"],
+                    "status": "COPIED_FROM_FROZEN_FULL_CANDIDATE",
+                }
+            archive.bytes("third_party_licenses/README.md", (
+                (root / "third_party_licenses/README.md").read_bytes()))
             archive.bytes("provenance/linked-runtime-review.json", (
-                json.dumps({"status": "REVIEW_REQUIRED_NOT_APPROVAL",
+                json.dumps({"status": "NOTICE_FILES_INCLUDED_REVIEW_REQUIRED",
                             "source_commit": commit, "imports": imports,
-                            "static_runtime_review": "PENDING",
-                            "third_party_source_asset_review": "PENDING"},
+                            "runtime_notice_files": runtime_notice_records,
+                            "runtime_components": {
+                                "gcc": "16.2.0-7",
+                                "libgcc": "16.2.0-7",
+                                "libstdc++": "16.2.0-7",
+                                "crt": "14.0.0.r598.ge3d18511f-1",
+                                "headers": "14.0.0.r598.ge3d18511f-1",
+                                "winpthreads": "14.0.0.r598.ge3d18511f-1",
+                            },
+                            "static_runtime_review": "NOTICES_INCLUDED_PENDING_FINAL_SCOPE_REVIEW",
+                            "third_party_source_asset_review": "OWNER_AI_GENERATED_PROVENANCE_RECORDED_PENDING_FINAL_REVIEW",
+                            "course_content_provenance_sha256": course_provenance_sha256},
                            indent=2) + "\n").encode("utf-8"))
+            manifest["course_content_provenance_sha256"] = course_provenance_sha256
+            manifest["runtime_notice_files"] = runtime_notice_records
             assert not any(name.startswith(("toolchain/", "runtime/")) for name in archive.files)
             assert {name for name in archive.files if name.lower().endswith((".exe", ".dll"))} == {
                 "CppAppLab.exe", "bin/cppapplab.exe"}
+            assert set(runtime_notice_records) == {
+                "third_party_licenses/GCC-Runtime-Library-Exception-3.1.txt",
+                "third_party_licenses/GPL-3.0.txt",
+                "third_party_licenses/MinGW-w64-runtime-notices.txt",
+                "third_party_licenses/MinGW-w64-COPYING.txt",
+                "third_party_licenses/MinGW-w64-CRT-COPYING.txt",
+                "third_party_licenses/Winpthreads-COPYING.txt",
+            }
             archive.finish(manifest)
         except BaseException:
             archive.zip.close()

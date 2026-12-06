@@ -111,26 +111,26 @@ TEST(HttpProtocolAcceptanceTest, SerializesHeadersInStableOrder) {
 TEST(HttpProtocolAcceptanceTest, RejectsStatusOutsideHttpRange) {
     HttpResponse response;
     response.status_code = 99;
-    EXPECT_THROW(serialize_response(response), std::invalid_argument);
+    EXPECT_THROW((void)serialize_response(response), std::invalid_argument);
 }
 TEST(HttpProtocolAcceptanceTest, RejectsInvalidHeaderName) {
     HttpResponse response;
     response.headers.emplace("Bad Name", "value");
-    EXPECT_THROW(serialize_response(response), std::invalid_argument);
+    EXPECT_THROW((void)serialize_response(response), std::invalid_argument);
 }
 TEST(HttpProtocolAcceptanceTest, RejectsCarriageReturnInHeaderValue) {
     HttpResponse response;
     response.headers.emplace("X-Test", "safe\r\nInjected: yes");
-    EXPECT_THROW(serialize_response(response), std::invalid_argument);
+    EXPECT_THROW((void)serialize_response(response), std::invalid_argument);
 }
 TEST(HttpProtocolAcceptanceTest, RejectsCaseInsensitiveDuplicateHeaders) {
     HttpResponse response;
     response.headers.emplace("X-Mode", "one");
     response.headers.emplace("x-mode", "two");
-    EXPECT_THROW(serialize_response(response), std::invalid_argument);
+    EXPECT_THROW((void)serialize_response(response), std::invalid_argument);
 }
 TEST(HttpProtocolAcceptanceTest, RejectsReasonPhraseLineBreaks) {
     HttpResponse response;
     response.reason_phrase = "OK\r\nInjected: yes";
-    EXPECT_THROW(serialize_response(response), std::invalid_argument);
+    EXPECT_THROW((void)serialize_response(response), std::invalid_argument);
 }

@@ -73,5 +73,5 @@ TEST(HttpProtocolReferenceTest, PreservesContentType) {
 TEST(HttpProtocolReferenceTest, RejectsHeaderInjection) {
     HttpResponse response;
     response.headers.emplace("X-Test", "safe\r\nInjected: yes");
-    EXPECT_THROW(serialize_response(response), std::invalid_argument);
+    EXPECT_THROW((void)serialize_response(response), std::invalid_argument);
 }

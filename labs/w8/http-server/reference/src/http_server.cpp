@@ -4,6 +4,14 @@
 #include "static_file_handler.hpp"
 #include "thread_pool.hpp"
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <climits>
+#else
 #include <arpa/inet.h>
 #include <cerrno>
 #include <cstdint>
@@ -15,6 +23,7 @@
 #include <sys/timerfd.h>
 #include <time.h>
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -38,34 +47,88 @@ constexpr std::uint64_t kTimerToken = 3U;
 constexpr std::uint64_t kFirstConnectionToken = 4U;
 constexpr std::size_t kResponseHeaderReserve = 256U;
 
+#ifdef _WIN32
+using SocketHandle = SOCKET;
+constexpr SocketHandle kInvalidSocket = INVALID_SOCKET;
+class UniqueSocket {
+   public:
+    explicit UniqueSocket(SocketHandle socket = kInvalidSocket) noexcept : socket_(socket) {}
+    UniqueSocket(const UniqueSocket&) = delete;
+    UniqueSocket& operator=(const UniqueSocket&) = delete;
+    ~UniqueSocket() { if (socket_ != kInvalidSocket) (void)::closesocket(socket_); }
+    [[nodiscard]] SocketHandle get() const noexcept { return socket_; }
+    [[nodiscard]] SocketHandle release() noexcept {
+        const auto value=socket_; socket_=kInvalidSocket; return value;
+    }
+   private:
+    SocketHandle socket_;
+};
+class WinsockRuntime {
+   public:
+    WinsockRuntime() {
+        WSADATA data{};
+        const int result=::WSAStartup(MAKEWORD(2,2),&data);
+        if(result!=0) throw std::runtime_error("WSAStartup failed: "+std::to_string(result));
+        if(LOBYTE(data.wVersion)!=2 || HIBYTE(data.wVersion)!=2) {
+            (void)::WSACleanup();
+            throw std::runtime_error("Winsock 2.2 is required");
+        }
+    }
+    ~WinsockRuntime() { (void)::WSACleanup(); }
+};
+void ensure_winsock() { static WinsockRuntime runtime; (void)runtime; }
+[[nodiscard]] bool socket_interrupted() noexcept { return ::WSAGetLastError()==WSAEINTR; }
+[[nodiscard]] bool socket_would_block() noexcept { return ::WSAGetLastError()==WSAEWOULDBLOCK; }
+void set_nonblocking(SocketHandle socket) {
+    u_long enabled=1;
+    if(::ioctlsocket(socket,FIONBIO,&enabled)==SOCKET_ERROR) {
+        const int error=::WSAGetLastError();
+        throw std::runtime_error("ioctlsocket(FIONBIO) failed: "+std::to_string(error));
+    }
+}
+std::pair<SocketHandle,SocketHandle> make_wake_pair() {
+    UniqueSocket reader(::socket(AF_INET,SOCK_DGRAM,IPPROTO_UDP));
+    if(reader.get()==kInvalidSocket) throw std::runtime_error("wake socket creation failed");
+    sockaddr_in address{};
+    address.sin_family=AF_INET;
+    address.sin_addr.s_addr=::htonl(INADDR_LOOPBACK);
+    address.sin_port=0;
+    if(::bind(reader.get(),reinterpret_cast<const sockaddr*>(&address),sizeof(address))==SOCKET_ERROR)
+        throw std::runtime_error("wake socket bind failed: "+std::to_string(::WSAGetLastError()));
+    int length=sizeof(address);
+    if(::getsockname(reader.get(),reinterpret_cast<sockaddr*>(&address),&length)==SOCKET_ERROR)
+        throw std::runtime_error("wake socket getsockname failed: "+std::to_string(::WSAGetLastError()));
+    UniqueSocket writer(::socket(AF_INET,SOCK_DGRAM,IPPROTO_UDP));
+    if(writer.get()==kInvalidSocket) throw std::runtime_error("wake sender creation failed");
+    if(::connect(writer.get(),reinterpret_cast<const sockaddr*>(&address),sizeof(address))==SOCKET_ERROR)
+        throw std::runtime_error("wake sender connect failed: "+std::to_string(::WSAGetLastError()));
+    set_nonblocking(reader.get());
+    set_nonblocking(writer.get());
+    return {reader.release(),writer.release()};
+}
+#else
+using SocketHandle = int;
+constexpr SocketHandle kInvalidSocket = -1;
 class UniqueFd {
    public:
     explicit UniqueFd(int fd = -1) noexcept : fd_(fd) {}
     UniqueFd(const UniqueFd&) = delete;
     UniqueFd& operator=(const UniqueFd&) = delete;
-
-    ~UniqueFd() {
-        if (fd_ >= 0) {
-            (void)::close(fd_);
-        }
-    }
-
-    [[nodiscard]] int get() const noexcept {
-        return fd_;
-    }
-
-    [[nodiscard]] int release() noexcept {
-        const int value = fd_;
-        fd_ = -1;
-        return value;
-    }
-
+    ~UniqueFd() { if (fd_ >= 0) (void)::close(fd_); }
+    [[nodiscard]] int get() const noexcept { return fd_; }
+    [[nodiscard]] int release() noexcept { const int value=fd_; fd_=-1; return value; }
    private:
     int fd_;
 };
+#endif
 
 [[noreturn]] void throw_system_error(const char* operation) {
+#ifdef _WIN32
+    const int error=::WSAGetLastError();
+    throw std::runtime_error(std::string(operation)+" failed (Winsock error "+std::to_string(error)+")");
+#else
     throw std::runtime_error(std::string(operation) + ": " + std::strerror(errno));
+#endif
 }
 
 [[nodiscard]] HttpServerConfig validate_config(HttpServerConfig config) {
@@ -83,7 +146,12 @@ class UniqueFd {
     }
 
     in_addr parsed{};
+#ifdef _WIN32
+    ensure_winsock();
+    if (::InetPtonA(AF_INET, config.bind_address.c_str(), &parsed) != 1) {
+#else
     if (::inet_pton(AF_INET, config.bind_address.c_str(), &parsed) != 1) {
+#endif
         throw std::invalid_argument("bind_address must be an IPv4 literal");
     }
     return config;
@@ -104,18 +172,20 @@ class UniqueFd {
            message.find("message size") != std::string::npos;
 }
 
-void send_best_effort(int fd, const std::string& bytes) noexcept {
+void send_best_effort(SocketHandle fd, const std::string& bytes) noexcept {
     std::size_t offset = 0U;
     while (offset < bytes.size()) {
-        const ssize_t sent =
-            ::send(fd, bytes.data() + offset, bytes.size() - offset, MSG_NOSIGNAL | MSG_DONTWAIT);
-        if (sent > 0) {
-            offset += static_cast<std::size_t>(sent);
-            continue;
-        }
-        if (sent < 0 && errno == EINTR) {
-            continue;
-        }
+#ifdef _WIN32
+        const auto remaining=bytes.size()-offset;
+        const int amount=remaining>static_cast<std::size_t>(INT_MAX)?INT_MAX:static_cast<int>(remaining);
+        const int sent=::send(fd,bytes.data()+offset,amount,0);
+        if(sent>0) { offset+=static_cast<std::size_t>(sent); continue; }
+        if(sent==SOCKET_ERROR && socket_interrupted()) continue;
+#else
+        const ssize_t sent=::send(fd,bytes.data()+offset,bytes.size()-offset,MSG_NOSIGNAL|MSG_DONTWAIT);
+        if(sent>0) { offset+=static_cast<std::size_t>(sent); continue; }
+        if(sent<0 && errno==EINTR) continue;
+#endif
         return;
     }
 }
@@ -142,7 +212,7 @@ struct HttpServer::Impl {
     };
 
     struct Connection {
-        int fd{-1};
+        SocketHandle fd{kInvalidSocket};
         std::uint64_t token{0U};
         std::string read_buffer;
         std::string write_buffer;
@@ -164,7 +234,7 @@ struct HttpServer::Impl {
     };
 
     struct Completion {
-        int fd{-1};
+        SocketHandle fd{kInvalidSocket};
         std::uint64_t token{0U};
         HttpResponse response;
         bool handler_failed{false};
@@ -196,6 +266,33 @@ struct HttpServer::Impl {
           router(std::move(server_router)),
           static_files(config.document_root, config.max_response_bytes - kResponseHeaderReserve),
           pool(config.worker_count, config.task_queue_capacity) {
+#ifdef _WIN32
+        ensure_winsock();
+        UniqueSocket listener(::socket(AF_INET,SOCK_STREAM,IPPROTO_TCP));
+        if(listener.get()==kInvalidSocket) throw_system_error("socket");
+        const BOOL exclusive=TRUE;
+        if(::setsockopt(listener.get(),SOL_SOCKET,SO_EXCLUSIVEADDRUSE,
+                        reinterpret_cast<const char*>(&exclusive),sizeof(exclusive))==SOCKET_ERROR)
+            throw_system_error("setsockopt(SO_EXCLUSIVEADDRUSE)");
+        sockaddr_in address{};
+        address.sin_family=AF_INET;
+        address.sin_port=::htons(config.port);
+        if(::InetPtonA(AF_INET,config.bind_address.c_str(),&address.sin_addr)!=1)
+            throw std::invalid_argument("bind_address must be an IPv4 literal");
+        if(::bind(listener.get(),reinterpret_cast<const sockaddr*>(&address),sizeof(address))==SOCKET_ERROR)
+            throw_system_error("bind");
+        if(::listen(listener.get(),config.backlog)==SOCKET_ERROR) throw_system_error("listen");
+        sockaddr_in bound{};
+        int bound_length=sizeof(bound);
+        if(::getsockname(listener.get(),reinterpret_cast<sockaddr*>(&bound),&bound_length)==SOCKET_ERROR)
+            throw_system_error("getsockname");
+        set_nonblocking(listener.get());
+        auto wake=make_wake_pair();
+        bound_port=::ntohs(bound.sin_port);
+        listen_fd=listener.release();
+        wake_read_fd=wake.first;
+        wake_write_fd=wake.second;
+#else
         UniqueFd listener(::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
         if (listener.get() < 0) {
             throw_system_error("socket");
@@ -265,32 +362,36 @@ struct HttpServer::Impl {
         epoll_fd = poller.release();
         wake_fd = wake.release();
         timer_fd = timer.release();
+#endif  // _WIN32
     }
 
     ~Impl() {
         pool.shutdown();
         cleanup_connections();
-        if (listen_fd >= 0) {
-            (void)::close(listen_fd);
-        }
-        if (epoll_fd >= 0) {
-            (void)::close(epoll_fd);
-        }
-        if (wake_fd >= 0) {
-            (void)::close(wake_fd);
-        }
-        if (timer_fd >= 0) {
-            (void)::close(timer_fd);
-        }
+#ifdef _WIN32
+        if(listen_fd!=kInvalidSocket) (void)::closesocket(listen_fd);
+        if(wake_read_fd!=kInvalidSocket) (void)::closesocket(wake_read_fd);
+        if(wake_write_fd!=kInvalidSocket) (void)::closesocket(wake_write_fd);
+#else
+        if(listen_fd>=0) (void)::close(listen_fd);
+        if(epoll_fd>=0) (void)::close(epoll_fd);
+        if(wake_fd>=0) (void)::close(wake_fd);
+        if(timer_fd>=0) (void)::close(timer_fd);
+#endif
     }
 
     HttpServerConfig config;
     Router router;
     StaticFileHandler static_files;
-    int listen_fd{-1};
+    SocketHandle listen_fd{kInvalidSocket};
+#ifdef _WIN32
+    SocketHandle wake_read_fd{kInvalidSocket};
+    SocketHandle wake_write_fd{kInvalidSocket};
+#else
     int epoll_fd{-1};
     int wake_fd{-1};
     int timer_fd{-1};
+#endif
     std::uint16_t bound_port{0U};
     std::atomic<bool> is_running{false};
     std::atomic<bool> stop_requested{false};
@@ -510,6 +611,27 @@ struct HttpServer::Impl {
         deadlines.swap(compacted);
     }
 
+#ifdef _WIN32
+    void schedule_timer() { discard_stale_deadlines(); }
+
+    [[nodiscard]] int poll_timeout_ms() {
+        discard_stale_deadlines();
+        bool has_deadline=false;
+        Clock::time_point next_deadline{};
+        if(!deadlines.empty()) { next_deadline=deadlines.top().when; has_deadline=true; }
+        if(shutting_down && !shutdown_deadline_expired &&
+           (!has_deadline || shutdown_deadline<next_deadline)) {
+            next_deadline=shutdown_deadline;
+            has_deadline=true;
+        }
+        if(!has_deadline) return -1;
+        const auto remaining=std::chrono::duration_cast<std::chrono::milliseconds>(
+            next_deadline-Clock::now()).count();
+        if(remaining<=0) return 0;
+        return remaining>INT_MAX?INT_MAX:static_cast<int>(remaining);
+    }
+
+#else
     void schedule_timer() {
         discard_stale_deadlines();
 
@@ -543,6 +665,8 @@ struct HttpServer::Impl {
         }
     }
 
+
+#endif  // _WIN32
     void arm_deadline(Connection& connection, DeadlineKind kind,
                       std::chrono::milliseconds timeout) {
         if (connection.deadline_kind == kind) {
@@ -574,17 +698,15 @@ struct HttpServer::Impl {
     }
 
     void drain_timer_fd() noexcept {
-        std::uint64_t expirations = 0U;
-        for (;;) {
-            const ssize_t count = ::read(timer_fd, &expirations, sizeof(expirations));
-            if (count == static_cast<ssize_t>(sizeof(expirations))) {
-                continue;
-            }
-            if (count < 0 && errno == EINTR) {
-                continue;
-            }
+#ifndef _WIN32
+        std::uint64_t expirations=0U;
+        for(;;) {
+            const ssize_t count=::read(timer_fd,&expirations,sizeof(expirations));
+            if(count==static_cast<ssize_t>(sizeof(expirations))) continue;
+            if(count<0 && errno==EINTR) continue;
             break;
         }
+#endif
     }
 
     void expire_deadlines() {
@@ -636,19 +758,18 @@ struct HttpServer::Impl {
     }
 
     [[nodiscard]] bool update_interest(const Connection& connection) const {
+#ifdef _WIN32
+        (void)connection;
+        return true; // WSAPoll registrations are rebuilt from live connections on each wait.
+#else
         epoll_event event{};
-        if (!connection.peer_closed) {
-            event.events |= EPOLLRDHUP;
-        }
-        if (!connection.processing && connection.write_offset >= connection.write_buffer.size() &&
-            !connection.peer_closed && !connection.close_after_write) {
-            event.events |= EPOLLIN;
-        }
-        if (connection.write_offset < connection.write_buffer.size()) {
-            event.events |= EPOLLOUT;
-        }
-        event.data.u64 = connection.token;
-        return ::epoll_ctl(epoll_fd, EPOLL_CTL_MOD, connection.fd, &event) == 0;
+        if(!connection.peer_closed) event.events|=EPOLLRDHUP;
+        if(!connection.processing && connection.write_offset>=connection.write_buffer.size() &&
+           !connection.peer_closed && !connection.close_after_write) event.events|=EPOLLIN;
+        if(connection.write_offset<connection.write_buffer.size()) event.events|=EPOLLOUT;
+        event.data.u64=connection.token;
+        return ::epoll_ctl(epoll_fd,EPOLL_CTL_MOD,connection.fd,&event)==0;
+#endif
     }
 
     void close_connection(std::uint64_t token) noexcept {
@@ -657,7 +778,7 @@ struct HttpServer::Impl {
             return;
         }
 
-        const int fd = found->second.fd;
+        const SocketHandle fd = found->second.fd;
         if (found->second.deadline_kind != DeadlineKind::None) {
             ++found->second.deadline_generation;
             found->second.deadline_kind = DeadlineKind::None;
@@ -667,15 +788,17 @@ struct HttpServer::Impl {
             metric_counters.persistent_connections.store(persistent_connections,
                                                          std::memory_order_relaxed);
         }
-        if (fd >= 0) {
-            (void)::epoll_ctl(epoll_fd, EPOLL_CTL_DEL, fd, nullptr);
-        }
+#ifdef _WIN32
+        if(fd!=kInvalidSocket) (void)::closesocket(fd);
+#else
+        if(fd>=0) (void)::epoll_ctl(epoll_fd,EPOLL_CTL_DEL,fd,nullptr);
+#endif
         connections.erase(found);
-        metric_counters.closed_connections.fetch_add(1U, std::memory_order_relaxed);
-        metric_counters.active_connections.store(connections.size(), std::memory_order_relaxed);
-        if (fd >= 0) {
-            (void)::close(fd);
-        }
+        metric_counters.closed_connections.fetch_add(1U,std::memory_order_relaxed);
+        metric_counters.active_connections.store(connections.size(),std::memory_order_relaxed);
+#ifndef _WIN32
+        if(fd>=0) (void)::close(fd);
+#endif
     }
 
     void cleanup_connections() noexcept {
@@ -734,20 +857,22 @@ struct HttpServer::Impl {
     [[nodiscard]] bool flush_write(Connection& connection) {
         const std::uint64_t token = connection.token;
         while (connection.write_offset < connection.write_buffer.size()) {
-            const ssize_t sent =
-                ::send(connection.fd, connection.write_buffer.data() + connection.write_offset,
-                       connection.write_buffer.size() - connection.write_offset, MSG_NOSIGNAL);
-            if (sent > 0) {
-                connection.write_offset += static_cast<std::size_t>(sent);
-                continue;
-            }
-            if (sent < 0 && errno == EINTR) {
-                continue;
-            }
-            if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-                return update_interest(connection);
-            }
+#ifdef _WIN32
+            const auto remaining=connection.write_buffer.size()-connection.write_offset;
+            const int amount=remaining>static_cast<std::size_t>(INT_MAX)?INT_MAX:static_cast<int>(remaining);
+            const int sent=::send(connection.fd,connection.write_buffer.data()+connection.write_offset,amount,0);
+            if(sent>0) { connection.write_offset+=static_cast<std::size_t>(sent); continue; }
+            if(sent==SOCKET_ERROR && socket_interrupted()) continue;
+            if(sent==SOCKET_ERROR && socket_would_block()) return update_interest(connection);
             return false;
+#else
+            const ssize_t sent=::send(connection.fd,connection.write_buffer.data()+connection.write_offset,
+                                      connection.write_buffer.size()-connection.write_offset,MSG_NOSIGNAL);
+            if(sent>0) { connection.write_offset+=static_cast<std::size_t>(sent); continue; }
+            if(sent<0 && errno==EINTR) continue;
+            if(sent<0 && (errno==EAGAIN || errno==EWOULDBLOCK)) return update_interest(connection);
+            return false;
+#endif
         }
 
         if (!connection.write_buffer.empty()) {
@@ -778,17 +903,23 @@ struct HttpServer::Impl {
             completions.push_back(std::move(completion));
         }
 
-        const std::uint64_t one = 1U;
-        for (;;) {
-            const ssize_t written = ::write(wake_fd, &one, sizeof(one));
-            if (written == static_cast<ssize_t>(sizeof(one)) || (written < 0 && errno == EAGAIN)) {
-                return;
-            }
-            if (written < 0 && errno == EINTR) {
-                continue;
-            }
+#ifdef _WIN32
+        const char one=1;
+        for(;;) {
+            const int written=::send(wake_write_fd,&one,1,0);
+            if(written==1 || (written==SOCKET_ERROR && socket_would_block())) return;
+            if(written==SOCKET_ERROR && socket_interrupted()) continue;
             return;
         }
+#else
+        const std::uint64_t one=1U;
+        for(;;) {
+            const ssize_t written=::write(wake_fd,&one,sizeof(one));
+            if(written==static_cast<ssize_t>(sizeof(one)) || (written<0 && errno==EAGAIN)) return;
+            if(written<0 && errno==EINTR) continue;
+            return;
+        }
+#endif
     }
 
     void submit_request(Connection& connection, HttpRequest request,
@@ -948,8 +1079,19 @@ struct HttpServer::Impl {
             const std::size_t remaining = config.max_request_bytes - connection.read_buffer.size();
             const std::size_t receive_capacity =
                 remaining >= sizeof(buffer) ? sizeof(buffer) : remaining + 1U;
-            const ssize_t received = ::recv(connection.fd, buffer, receive_capacity, 0);
-
+#ifdef _WIN32
+            const int received=::recv(connection.fd,buffer,static_cast<int>(receive_capacity),0);
+            if(received==SOCKET_ERROR) {
+                if(socket_interrupted()) continue;
+                if(socket_would_block()) break;
+                return false;
+            }
+#else
+            const ssize_t received=::recv(connection.fd,buffer,receive_capacity,0);
+            if(received<0 && errno==EINTR) continue;
+            if(received<0 && (errno==EAGAIN || errno==EWOULDBLOCK)) break;
+            if(received<0) return false;
+#endif
             if (received > 0) {
                 if (connection.read_buffer.empty()) {
                     connection.request_started_at = Clock::now();
@@ -972,12 +1114,10 @@ struct HttpServer::Impl {
                 connection.peer_closed = true;
                 break;
             }
-            if (errno == EINTR) {
-                continue;
-            }
-            if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                break;
-            }
+#ifndef _WIN32
+            if(errno==EINTR) continue;
+            if(errno==EAGAIN || errno==EWOULDBLOCK) break;
+#endif
             return false;
         }
 
@@ -989,6 +1129,40 @@ struct HttpServer::Impl {
         return update_interest(current->second);
     }
 
+    void accept_clients() {
+#ifdef _WIN32
+        for(;;) {
+            if(stop_requested.load()) return;
+            const SocketHandle accepted=::accept(listen_fd,nullptr,nullptr);
+            if(accepted==kInvalidSocket) {
+                if(socket_interrupted()) continue;
+                if(socket_would_block()) return;
+                throw_system_error("accept");
+            }
+            UniqueSocket client(accepted);
+            if(connections.size()>=config.max_connections) {
+                metric_counters.rejected_connections.fetch_add(1U,std::memory_order_relaxed);
+                log_error_event("connection_rejected","max_connections",503);
+                const std::string busy=serialize_response(
+                    error_response(503,"Service Unavailable","503 Service Unavailable\n"));
+                send_best_effort(client.get(),busy);
+                continue;
+            }
+            try { set_nonblocking(client.get()); }
+            catch(...) { throw; }
+            const std::uint64_t token=allocate_token();
+            Connection connection;
+            connection.fd=client.get();
+            connection.token=token;
+            const auto inserted=connections.emplace(token,std::move(connection));
+            if(!inserted.second) continue;
+            (void)client.release();
+            try { arm_deadline(inserted.first->second,DeadlineKind::Idle,config.idle_timeout); }
+            catch(...) { close_connection(token); throw; }
+            metric_counters.accepted_connections.fetch_add(1U,std::memory_order_relaxed);
+            metric_counters.active_connections.store(connections.size(),std::memory_order_relaxed);
+        }
+#else
     void accept_clients() {
         for (;;) {
             if (stop_requested.load()) {
@@ -1044,18 +1218,26 @@ struct HttpServer::Impl {
         }
     }
 
+
+#endif  // _WIN32
     void drain_wake_fd() noexcept {
-        std::uint64_t value = 0U;
-        for (;;) {
-            const ssize_t count = ::read(wake_fd, &value, sizeof(value));
-            if (count == static_cast<ssize_t>(sizeof(value))) {
-                continue;
-            }
-            if (count < 0 && errno == EINTR) {
-                continue;
-            }
+#ifdef _WIN32
+        char bytes[128];
+        for(;;) {
+            const int count=::recv(wake_read_fd,bytes,static_cast<int>(sizeof(bytes)),0);
+            if(count>0) continue;
+            if(count==SOCKET_ERROR && socket_interrupted()) continue;
             break;
         }
+#else
+        std::uint64_t value=0U;
+        for(;;) {
+            const ssize_t count=::read(wake_fd,&value,sizeof(value));
+            if(count==static_cast<ssize_t>(sizeof(value))) continue;
+            if(count<0 && errno==EINTR) continue;
+            break;
+        }
+#endif
     }
 
     void drain_completions() {
@@ -1093,11 +1275,18 @@ struct HttpServer::Impl {
         log_server_event("server_shutdown_started", "request_stop",
                          static_cast<std::uint64_t>(connections.size()));
 
-        if (listen_fd >= 0) {
-            (void)::epoll_ctl(epoll_fd, EPOLL_CTL_DEL, listen_fd, nullptr);
-            (void)::close(listen_fd);
-            listen_fd = -1;
+#ifdef _WIN32
+        if(listen_fd!=kInvalidSocket) {
+            (void)::closesocket(listen_fd);
+            listen_fd=kInvalidSocket;
         }
+#else
+        if(listen_fd>=0) {
+            (void)::epoll_ctl(epoll_fd,EPOLL_CTL_DEL,listen_fd,nullptr);
+            (void)::close(listen_fd);
+            listen_fd=-1;
+        }
+#endif
 
         std::vector<std::uint64_t> tokens;
         tokens.reserve(connections.size());
@@ -1150,6 +1339,57 @@ struct HttpServer::Impl {
         return shutting_down && connections.empty() && outstanding_jobs == 0U;
     }
 
+    void run_loop() {
+#ifdef _WIN32
+        for(;;) {
+            if(stop_requested.load() && !shutting_down) begin_shutdown();
+            if(shutdown_complete()) break;
+            std::vector<WSAPOLLFD> events;
+            events.reserve(connections.size()+2U);
+            if(listen_fd!=kInvalidSocket) events.push_back(WSAPOLLFD{listen_fd,POLLRDNORM,0});
+            events.push_back(WSAPOLLFD{wake_read_fd,POLLRDNORM,0});
+            for(const auto& item:connections) {
+                const Connection& connection=item.second;
+                short flags=0;
+                if(!connection.processing && !connection.peer_closed && !connection.close_after_write)
+                    flags|=POLLRDNORM;
+                if(connection.write_offset<connection.write_buffer.size()) flags|=POLLWRNORM;
+                events.push_back(WSAPOLLFD{connection.fd,flags,0});
+            }
+            const int count=::WSAPoll(events.data(),static_cast<ULONG>(events.size()),poll_timeout_ms());
+            if(count==SOCKET_ERROR) {
+                if(socket_interrupted()) continue;
+                throw_system_error("WSAPoll");
+            }
+            if(count==0) { expire_deadlines(); continue; }
+            for(const auto& event:events) {
+                if(event.revents==0) continue;
+                if(event.fd==wake_read_fd) {
+                    drain_wake_fd();
+                    drain_completions();
+                    continue;
+                }
+                if(listen_fd!=kInvalidSocket && event.fd==listen_fd) {
+                    if(!shutting_down) accept_clients();
+                    continue;
+                }
+                auto found=std::find_if(connections.begin(),connections.end(),
+                    [&](const auto& item){return item.second.fd==event.fd;});
+                if(found==connections.end()) continue;
+                const std::uint64_t token=found->first;
+                bool keep=(event.revents&(POLLERR|POLLNVAL))==0;
+                if(keep && (event.revents&(POLLRDNORM|POLLHUP))!=0)
+                    keep=read_client(found->second,(event.revents&POLLHUP)!=0);
+                found=connections.find(token);
+                if(keep && found!=connections.end() && (event.revents&POLLWRNORM)!=0)
+                    keep=flush_write(found->second);
+                if((event.revents&POLLHUP)!=0) keep=false;
+                if(!keep) close_connection(token);
+            }
+            expire_deadlines();
+        }
+        cleanup_connections();
+#else
     void run_loop() {
         epoll_event events[64]{};
         for (;;) {
@@ -1217,23 +1457,29 @@ struct HttpServer::Impl {
         cleanup_connections();
     }
 
+
+#endif  // _WIN32
     void request_stop() noexcept {
         stop_requested.store(true);
-        if (wake_fd < 0) {
+#ifdef _WIN32
+        if(wake_write_fd==kInvalidSocket) return;
+        const char one=1;
+        for(;;) {
+            const int written=::send(wake_write_fd,&one,1,0);
+            if(written==1 || (written==SOCKET_ERROR && socket_would_block())) return;
+            if(written==SOCKET_ERROR && socket_interrupted()) continue;
             return;
         }
-
-        const std::uint64_t one = 1U;
-        for (;;) {
-            const ssize_t written = ::write(wake_fd, &one, sizeof(one));
-            if (written == static_cast<ssize_t>(sizeof(one)) || (written < 0 && errno == EAGAIN)) {
-                return;
-            }
-            if (written < 0 && errno == EINTR) {
-                continue;
-            }
+#else
+        if(wake_fd<0) return;
+        const std::uint64_t one=1U;
+        for(;;) {
+            const ssize_t written=::write(wake_fd,&one,sizeof(one));
+            if(written==static_cast<ssize_t>(sizeof(one)) || (written<0 && errno==EAGAIN)) return;
+            if(written<0 && errno==EINTR) continue;
             return;
         }
+#endif
     }
 };
 

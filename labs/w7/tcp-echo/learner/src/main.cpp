@@ -4,8 +4,6 @@
 #include <cstdlib>
 #include <iostream>
 #include <string>
-#include <sys/socket.h>
-#include <unistd.h>
 
 namespace {
 
@@ -56,23 +54,23 @@ int main(int argc, char** argv) {
                 std::cerr << "port must be in the range 1..65535\n";
                 return 2;
             }
-            const int socket_fd = cppapplab::net::connect_tcp("127.0.0.1", port);
+            const cppapplab::net::NativeSocket socket_fd = cppapplab::net::connect_tcp("127.0.0.1", port);
             const std::string message = argv[3];
             if (!cppapplab::net::send_all(socket_fd, message.data(), message.size())) {
-                ::close(socket_fd);
+                cppapplab::net::close_socket(socket_fd);
                 std::cerr << "send failed\n";
                 return 1;
             }
-            (void)::shutdown(socket_fd, SHUT_WR);
+            (void)cppapplab::net::shutdown_socket_send(socket_fd);
 
             char buffer[4096];
             for (;;) {
-                const ssize_t received = ::recv(socket_fd, buffer, sizeof(buffer), 0);
+                const auto received = cppapplab::net::receive_socket(socket_fd, buffer, sizeof(buffer));
                 if (received == 0) {
                     break;
                 }
                 if (received < 0) {
-                    if (errno == EINTR) {
+                    if (cppapplab::net::socket_interrupted()) {
                         continue;
                     }
                     ::close(socket_fd);

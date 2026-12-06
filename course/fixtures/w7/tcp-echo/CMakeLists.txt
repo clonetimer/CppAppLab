@@ -32,6 +32,9 @@ target_include_directories(
         "${CPPAPPLAB_LEARNER_SOURCE_DIR}/include"
 )
 target_link_libraries(tcp_echo_under_test PUBLIC Threads::Threads)
+if(WIN32)
+    target_link_libraries(tcp_echo_under_test PUBLIC ws2_32)
+endif()
 target_compile_options(tcp_echo_under_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
 add_executable(tcp-echo "${MAIN_SOURCE}")

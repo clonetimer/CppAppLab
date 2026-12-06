@@ -8,9 +8,7 @@
 #include <future>
 #include <stdexcept>
 #include <string>
-#include <sys/socket.h>
 #include <thread>
-#include <unistd.h>
 
 using namespace std::chrono_literals;
 
@@ -24,20 +22,20 @@ TEST(TcpEchoLearnerTest, ServerBindsAnEphemeralPort) {
 TEST(TcpEchoLearnerTest, EchoesOneClientPayload) {
     net::TcpEchoServer server(0U);
     auto finished = std::async(std::launch::async, [&] { server.serve_one(); });
-    const int client = net::connect_tcp("127.0.0.1", server.port());
+    const net::NativeSocket client = net::connect_tcp("127.0.0.1", server.port());
     const std::string message = "hello tcp";
     ASSERT_TRUE(net::send_all(client, message.data(), message.size()));
-    (void)::shutdown(client, SHUT_WR);
+    (void)net::shutdown_socket_send(client);
     std::string response;
     std::array<char, 64> buffer{};
     for (;;) {
-        const ssize_t count = ::recv(client, buffer.data(), buffer.size(), 0);
+        const auto count = net::receive_socket(client, buffer.data(), buffer.size());
         if (count <= 0) {
             break;
         }
         response.append(buffer.data(), static_cast<std::size_t>(count));
     }
-    ::close(client);
+    net::close_socket(client);
     EXPECT_EQ(response, message);
     EXPECT_EQ(finished.wait_for(1s), std::future_status::ready);
     finished.get();

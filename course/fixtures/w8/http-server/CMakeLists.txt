@@ -53,6 +53,9 @@ target_include_directories(http_server_core PUBLIC
 )
 target_compile_options(http_server_core PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Werror)
 target_link_libraries(http_server_core PUBLIC Threads::Threads)
+if(WIN32)
+    target_link_libraries(http_server_core PUBLIC ws2_32)
+endif()
 
 add_executable(http-server "${LEARNER_SOURCE_DIR}/main.cpp")
 target_link_libraries(http-server PRIVATE http_server_core)

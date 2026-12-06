@@ -204,12 +204,12 @@ TcpEchoServer::TcpEchoServer(std::uint16_t port, std::string bind_address, int b
     }
 
     port_ = ntohs(bound.sin_port);
-    listen_fd_ = listener.release();
+    listen_socket_ = listener.release();
 }
 
 TcpEchoServer::~TcpEchoServer() {
-    if (listen_fd_ >= 0) {
-        ::close(listen_fd_);
+    if (listen_socket_ >= 0) {
+        ::close(listen_socket_);
     }
 }
 
@@ -220,7 +220,7 @@ std::uint16_t TcpEchoServer::port() const noexcept {
 void TcpEchoServer::serve_one() {
     int client_fd = -1;
     do {
-        client_fd = ::accept(listen_fd_, nullptr, nullptr);
+        client_fd = ::accept(listen_socket_, nullptr, nullptr);
     } while (client_fd < 0 && errno == EINTR);
     if (client_fd < 0) {
         throw_system_error("accept");

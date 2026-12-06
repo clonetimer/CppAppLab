@@ -8,7 +8,7 @@
 
 ## 当前真实进度（2026-12-06，PR #110）
 
-Windows UCRT64 原生参考夹具探针 [run 47664880508](https://github.com/clonetimer/CppAppLab/actions/runs/47664880508) 已完成：**17/25 任务、513/617 项合同全部通过**。同时双 Ubuntu W5 回归均通过。该探针验证的是原生参考夹具和固定合同，不等于 EXE 产品覆盖。
+Windows UCRT64 原生参考夹具探针 [run 47664880508](https://github.com/clonetimer/CppAppLab/actions/runs/47664880508) 已完成：**17/25 任务完整通过（471 项合同），另 Router 42/43，合计 513/617 项合同通过**。同时双 Ubuntu W5 回归均通过。该探针验证的是原生参考夹具和固定合同，不等于 EXE 产品覆盖。
 
 ### 已完整通过（17/25）
 
@@ -24,7 +24,7 @@ Windows UCRT64 原生参考夹具探针 [run 47664880508](https://github.com/clo
 | W8 | Static Files | 31/31 |
 | W8 | Connection Policy | 14/14 |
 | W9 | Chunked、Request Target、HTTP Hardening、HTTP Fuzzing | 119/119 |
-| **合计** | **17 项** | **513/513** |
+| **合计** | **17 项** | **471/471** |
 
 W5 的 `[[nodiscard]]` 与 `EXPECT_THROW` 严格编译问题已用显式 `(void)` 修复，没有降低 `-Wall -Wextra -Wpedantic -Werror`。W7 Echo/Chat 保持 Linux POSIX 实现不变，Windows 使用 Winsock；Chat 使用 WSAPoll 和 UDP wake socket，不依赖 epoll/eventfd。
 
@@ -70,3 +70,11 @@ PR #110 分支已基于 Linux RC.2 main 安全重放，当前仍为 Draft。包�
 每项新开通任务必须有 Windows 原生 PE、固定合同数全通过、真实学员模板初始状态记录、参考实现修复通过、源码修改导致旧 PASS 失效、前置关系与进度记录、资源/进程退出清理、CLI 和浏览器操作证据。不得通过删除断言、弱化编译告警、跳过测试、mock 网络或改用 WSL2 获得 PASS。
 
 当前 17/25 仅是参考夹具层面的原生通过数；CppAppLab.exe 的 Windows 原生产品可执行门禁仍保持 5/25，直到新增课程完成 CLI/Web/工作区/进度/前置解锁与解压后 EXE 的完整验收。所有阶段在 PR 中完成证据评审后再合并 main；25/25 产品验收后才发布新的 Windows RC。已发布的 Windows RC.1 与 Linux RC.2 均保持不变。
+
+## 2026-12-07 复核：跨平台回归优先
+
+- 冻结 main `3953de823f532b6571280fb6dcc4c54d602f83dc`；PR #110 Draft。复核 head `b74e27c6983efe204af6a3d05b1962a00dc40229`，与 main 无落后提交。
+- [旧 head 探针 47662859887](https://github.com/clonetimer/CppAppLab/actions/runs/47662859887)：W5 31/31，双 Ubuntu W5 回归通过。[当前 head 探针 47665939382](https://github.com/clonetimer/CppAppLab/actions/runs/47665939382)：17/25 完整、513/617（含 Router 42/43），W7 Echo 32/32、Chat 37/37、W8 Protocol 33/33。Windows 探针 ZIP artifact 15995125961，SHA-256 `0b4d4a8f34964cf87a7bda289161b4dfe8fe6a6c108a58c05f15ea82e3fd47c2` 已核对。
+- [主 CI 47665939381](https://github.com/clonetimer/CppAppLab/actions/runs/47665939381) 双 Ubuntu GCC/ASan/UBSan、格式与静态分析失败；Ubuntu 24.04 job 146133793123 中 6/106 集成测试失败。W7 Echo Linux 源码仍用 `listen_fd_`，跨平台 header 改为 `listen_socket_`；HTTP Server 在 `accept_clients/run_loop` 存在平台条件分支重复函数开头、Windows 缺闭合大括号，且 worker completion 将 SOCKET 窄化为 int。
+- [Linux 解压包 47665939372](https://github.com/clonetimer/CppAppLab/actions/runs/47665939372) 双 Ubuntu 在 W7 Echo 0/32 阻断，不能视为通过。已修正上述字段/函数边界及 SOCKET 类型，并给 W8 五个共享服务夹具补 Windows ws2_32 链接。Router smoke 实际输出 HTTP 400、CRCRLF：Windows CRT 文本模式转换 CRLF，已对 learner/reference CLI 设置 stdin/stdout binary 模式，原字节断言不变。
+- W8 Operational Load 还存在 `arpa/inet.h`；W9 Static Root 仍有 `openat/O_NOFOLLOW/O_DIRECTORY` 和 `mkfifo` 编译阻断。后续仍须补原生真实 socket fixtures、学习模板及安全根目录等价负测试。以上修复必须由新 head CI 验证，暂不提升任何覆盖数；产品门禁仍 5/25。Linux RC.2 与 main 不变。

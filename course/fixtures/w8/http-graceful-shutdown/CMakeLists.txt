@@ -63,6 +63,9 @@ target_include_directories(http_graceful_shutdown_core PUBLIC
 )
 target_compile_options(http_graceful_shutdown_core PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Werror)
 target_link_libraries(http_graceful_shutdown_core PUBLIC Threads::Threads)
+if(WIN32)
+    target_link_libraries(http_graceful_shutdown_core PUBLIC ws2_32)
+endif()
 
 add_executable(http_graceful_shutdown_acceptance_tests tests/http_graceful_shutdown_acceptance_test.cpp)
 target_link_libraries(http_graceful_shutdown_acceptance_tests PRIVATE

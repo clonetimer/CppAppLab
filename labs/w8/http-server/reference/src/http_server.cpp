@@ -925,7 +925,7 @@ struct HttpServer::Impl {
     void submit_request(Connection& connection, HttpRequest request,
                         ConnectionPolicy connection_policy) {
         const std::uint64_t token = connection.token;
-        const int fd = connection.fd;
+        const SocketHandle fd = connection.fd;
         connection.pending_policy = connection_policy;
         if (!request.version.empty()) {
             connection.response_version = request.version;
@@ -1129,8 +1129,8 @@ struct HttpServer::Impl {
         return update_interest(current->second);
     }
 
-    void accept_clients() {
 #ifdef _WIN32
+    void accept_clients() {
         for(;;) {
             if(stop_requested.load()) return;
             const SocketHandle accepted=::accept(listen_fd,nullptr,nullptr);
@@ -1162,6 +1162,7 @@ struct HttpServer::Impl {
             metric_counters.accepted_connections.fetch_add(1U,std::memory_order_relaxed);
             metric_counters.active_connections.store(connections.size(),std::memory_order_relaxed);
         }
+    }
 #else
     void accept_clients() {
         for (;;) {
@@ -1339,8 +1340,8 @@ struct HttpServer::Impl {
         return shutting_down && connections.empty() && outstanding_jobs == 0U;
     }
 
-    void run_loop() {
 #ifdef _WIN32
+    void run_loop() {
         for(;;) {
             if(stop_requested.load() && !shutting_down) begin_shutdown();
             if(shutdown_complete()) break;
@@ -1389,6 +1390,7 @@ struct HttpServer::Impl {
             expire_deadlines();
         }
         cleanup_connections();
+    }
 #else
     void run_loop() {
         epoll_event events[64]{};

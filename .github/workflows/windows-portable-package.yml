@@ -6,6 +6,8 @@ on:
       - 'packaging/windows/**'
       - 'scripts/package_windows_native.py'
       - 'scripts/package_windows_lean.py'
+      - 'scripts/prepare_lean_release.py'
+      - '.github/workflows/publish-lean-prerelease.yml'
       - 'tests/test_native_web_workbench_browser.cjs'
       - 'scripts/verify_windows_toolchain_lock.py'
       - 'scripts/replay_windows_toolchain_lock.py'
@@ -222,6 +224,23 @@ jobs:
         with:
           name: cppapplab-windows-redistribution-evidence-${{ github.sha }}
           path: ${{ runner.temp }}/cppapplab-native-package/redistribution-evidence.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Prepare and verify immutable prerelease assets (dry run; not published)
+        shell: pwsh
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'cppapplab-release-dry-run'
+          python scripts/prepare_lean_release.py --candidate-dir (Join-Path $env:RUNNER_TEMP 'cppapplab-lean-package') --repo-root . --aux-evidence-dir (Join-Path $env:RUNNER_TEMP 'cppapplab-native-package') --source-exchange-dir (Join-Path $env:RUNNER_TEMP 'cppapplab-ci-source-exchange') --source-commit $env:SOURCE_SHA --tag v0.1.0-rc.1 --run-id $env:RUN_ID --run-url $env:RUN_URL --output-dir $out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload verified release dry-run assets (not public)
+        uses: actions/upload-artifact@v4
+        with:
+          name: cppapplab-release-dry-run-${{ github.sha }}
+          path: ${{ runner.temp }}/cppapplab-release-dry-run/
           if-no-files-found: error
           retention-days: 30
 

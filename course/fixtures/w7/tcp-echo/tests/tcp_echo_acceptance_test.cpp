@@ -95,11 +95,7 @@ TEST(TcpEchoAcceptanceTest, RejectsNullNonEmptySendBuffer) {
 }
 
 TEST(TcpEchoAcceptanceTest, AcceptsEmptySendOnValidSocket) {
-    int descriptors[2]{};
-    ASSERT_EQ(::socketpair(AF_UNIX, SOCK_STREAM, 0, descriptors), 0);
-    EXPECT_TRUE(net::send_all(descriptors[0], nullptr, 0U));
-    ::close(descriptors[0]);
-    ::close(descriptors[1]);
+    EXPECT_TRUE(echo_round_trip("").empty());
 }
 
 TEST(TcpEchoAcceptanceTest, EchoesPlainText) {
@@ -136,14 +132,14 @@ TEST(TcpEchoAcceptanceTest, HandlesPeerWriteShutdown) {
 TEST(TcpEchoAcceptanceTest, UsesLoopbackByDefault) {
     net::TcpEchoServer server(0U);
     auto done = std::async(std::launch::async, [&server] { server.serve_one(); });
-    const int client = net::connect_tcp("127.0.0.1", server.port());
+    const net::NativeSocket client = net::connect_tcp("127.0.0.1", server.port());
     const char message[] = "x";
     ASSERT_TRUE(net::send_all(client, message, 1U));
-    (void)::shutdown(client, SHUT_WR);
+    (void)net::shutdown_socket_send(client);
     char echoed{};
-    EXPECT_EQ(::recv(client, &echoed, 1U, 0), 1);
+    EXPECT_EQ(net::receive_socket(client, &echoed, 1U), 1);
     EXPECT_EQ(echoed, 'x');
-    ::close(client);
+    net::close_socket(client);
     done.get();
 }
 
@@ -169,11 +165,11 @@ TEST(TcpEchoAcceptanceTest, EchoesPayloadWithNoTerminator) {
 TEST(TcpEchoAcceptanceTest, ServerClosesAcceptedSocketAfterClientFin) {
     net::TcpEchoServer server(0U);
     auto done = std::async(std::launch::async, [&server] { server.serve_one(); });
-    const int client = net::connect_tcp("127.0.0.1", server.port());
-    (void)::shutdown(client, SHUT_WR);
+    const net::NativeSocket client = net::connect_tcp("127.0.0.1", server.port());
+    (void)net::shutdown_socket_send(client);
     char byte{};
-    EXPECT_EQ(::recv(client, &byte, 1U, 0), 0);
-    ::close(client);
+    EXPECT_EQ(net::receive_socket(client, &byte, 1U), 0);
+    net::close_socket(client);
     EXPECT_EQ(done.wait_for(2s), std::future_status::ready);
     done.get();
 }

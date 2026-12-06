@@ -73,13 +73,13 @@ int main(int argc, char** argv) {
                     if (cppapplab::net::socket_interrupted()) {
                         continue;
                     }
-                    ::close(socket_fd);
+                    cppapplab::net::close_socket(socket_fd);
                     std::cerr << "recv failed\n";
                     return 1;
                 }
                 std::cout.write(buffer, received);
             }
-            ::close(socket_fd);
+            cppapplab::net::close_socket(socket_fd);
             return 0;
         }
     } catch (const std::exception& error) {

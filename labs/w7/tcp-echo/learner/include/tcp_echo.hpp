@@ -13,6 +13,7 @@
 #include <unistd.h>
 #endif
 
+#include <climits>
 #include <cstddef>
 #include <cstdint>
 #include <string>

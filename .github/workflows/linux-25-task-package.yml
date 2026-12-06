@@ -1,0 +1,98 @@
+name: Linux 25-task learner package
+
+on:
+  pull_request:
+    paths:
+      - 'CMakeLists.txt'
+      - 'src/**'
+      - 'include/**'
+      - 'course/**'
+      - 'labs/**'
+      - 'cmake/**'
+      - 'packaging/**'
+      - 'scripts/package_release.sh'
+      - 'scripts/smoke_learner_package.sh'
+      - 'tests/test_linux_25_task_package.py'
+      - '.github/workflows/linux-25-task-package.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'CMakeLists.txt'
+      - 'src/**'
+      - 'include/**'
+      - 'course/**'
+      - 'labs/**'
+      - 'cmake/**'
+      - 'packaging/**'
+      - 'scripts/package_release.sh'
+      - 'scripts/smoke_learner_package.sh'
+      - 'tests/test_linux_25_task_package.py'
+      - '.github/workflows/linux-25-task-package.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cppapplab-linux-25-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  learner-package:
+    name: Ubuntu ${{ matrix.ubuntu }} — extracted CLI 25/25 and 617/617
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ['22.04', '24.04']
+    runs-on: ubuntu-${{ matrix.ubuntu }}
+    timeout-minutes: 90
+    env:
+      CPPAPPLAB_PACKAGE_UBUNTU_VERSION: ${{ matrix.ubuntu }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Install learner acceptance build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git gdb libgtest-dev python3
+      - name: Audit all 25 course materials and fixed contracts
+        run: |
+          python3 tests/test_course_materials.py
+          python3 - <<'PY'
+          import csv
+          from pathlib import Path
+          rows = [r for r in csv.reader((x for x in Path("course/tasks.tsv").read_text().splitlines()
+                                          if x.strip() and not x.lstrip().startswith("#")), delimiter="\t")]
+          assert len(rows) == 25
+          assert sum(1 if r[8] == "exact_stdout" else int(r[11]) for r in rows) == 617
+          print("[PASS] Frozen course catalog: 25 tasks / 617 formal contracts.")
+          PY
+      - name: Build relocatable Linux learner CLI
+        run: |
+          cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCPPAPPLAB_FETCH_GTEST=OFF
+          cmake --build build-release --parallel 2
+      - name: Create source and Ubuntu-specific learner packages
+        run: |
+          bash scripts/package_release.sh build-release/cppapplab dist
+          (cd dist && sha256sum --check SHA256SUMS)
+      - name: Smoke-test relocated CLI and browser workbench
+        run: |
+          learner_archive="$(find dist -maxdepth 1 -type f -name 'CppAppLab-learner-*.tar.gz' -print -quit)"
+          test -n "$learner_archive"
+          bash scripts/smoke_learner_package.sh "$learner_archive"
+      - name: Execute all 25 formal lessons from the extracted learner package
+        run: |
+          learner_archive="$(find dist -maxdepth 1 -type f -name 'CppAppLab-learner-*.tar.gz' -print -quit)"
+          python3 tests/test_linux_25_task_package.py "$learner_archive" --output "$RUNNER_TEMP/linux-25-task-evidence"
+      - name: Upload actual package and per-task acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cppapplab-linux-25-ubuntu-${{ matrix.ubuntu }}-${{ github.sha }}
+          path: |
+            dist/*.tar.gz
+            dist/package-manifest.json
+            dist/SHA256SUMS
+            ${{ runner.temp }}/linux-25-task-evidence/
+          if-no-files-found: error
+          retention-days: 30

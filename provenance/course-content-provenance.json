@@ -43,7 +43,7 @@
     "treatment": "Public technical documentation is referenced by links rather than embedded page captures. The original AI-generated source is not included in the learner package.",
     "total_url_like_occurrences": 119,
     "local_development_endpoints": 41,
-    "public_documentation_link_occurrences": 78
+    "non_local_url_like_occurrences": 78
   },
   "review_boundary": {
     "status": "ENGINEERING_CONTENT_REVIEW_COMPLETED",

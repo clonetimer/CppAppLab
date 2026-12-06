@@ -1,4 +1,4 @@
-"""Portable native Windows launcher. No installer, WSL or external tool lookup."""
+"""Native Windows workbench launcher for bundled or explicitly selected external tools."""
 from __future__ import annotations
 
 import argparse
@@ -39,13 +39,13 @@ def configure(root: Path, web) -> tuple[Path, Path]:
     runtime = root / "runtime/python.exe"
     external = (root / "EXTERNAL_TOOLCHAIN").is_file()
     if external:
-        import shutil
         configured = os.environ.get("CPPAPPLAB_UCRT64_ROOT")
-        compiler = shutil.which("g++.exe") if not configured else None
-        if not configured and not compiler:
-            raise RuntimeError("Install MSYS2 UCRT64 GCC and set CPPAPPLAB_UCRT64_ROOT to its ucrt64 directory.")
-        prefix = Path(configured).resolve(strict=True) if configured else Path(compiler).resolve().parent.parent
-        runtime = Path(sys.executable).resolve(strict=True)
+        if not configured or not Path(configured).is_absolute():
+            raise RuntimeError("Install MSYS2 UCRT64 GCC and set CPPAPPLAB_UCRT64_ROOT to its absolute ucrt64 directory.")
+        prefix = Path(configured).absolute()
+        runtime = Path(sys.executable).absolute()
+        if sys.version_info < (3, 12):
+            raise RuntimeError("Install 64-bit Python 3.12 or newer.")
     else:
         prefix = root / "toolchain"
     for path in (root, binary, runtime, prefix, root / "course/tasks.tsv"):
@@ -54,7 +54,7 @@ def configure(root: Path, web) -> tuple[Path, Path]:
         raise RuntimeError("Launch with the bundled runtime/python.exe.")
     for name in ("g++.exe", "gcc.exe", "cmake.exe", "ctest.exe", "ninja.exe", "gdb.exe"):
         if not (prefix / "bin" / name).is_file():
-            raise RuntimeError(f"Incomplete bundled toolchain: {name}")
+            raise RuntimeError(f"Incomplete selected UCRT64 toolchain: {name}")
     tools = ascii_tool_path(prefix)
     if tools is None:
         raise RuntimeError("请将程序包解压到可写的英文目录（可含空格），例如 D:\\CppAppLab。"
@@ -83,15 +83,20 @@ def configure(root: Path, web) -> tuple[Path, Path]:
     # driver rediscovering its original installation name or drive.
     for relative in ("include/wchar.h", "include/windows.h"):
         if not (tools / relative).is_file():
-            raise RuntimeError(f"Incomplete bundled native headers: {relative}")
+            raise RuntimeError(f"Incomplete selected native headers: {relative}")
     os.environ["CPPAPPLAB_NATIVE_SYSROOT"] = tools.as_posix()
     os.environ["CPPAPPLAB_DATA_DIR"] = str(root)
     os.environ["CPPAPPLAB_LAUNCH_COMMAND"] = str(root / "cppapplab.cmd")
+    os.environ["CPPAPPLAB_NATIVE_PROFILE"] = "external" if external else "bundled"
     if external:
         os.environ["CPPAPPLAB_PYTHON"] = str(runtime)
         os.environ["CPPAPPLAB_UCRT64_ROOT"] = str(prefix)
-        if not list((prefix / "lib/cmake/GTest").glob("GTestConfig.cmake")):
+        if not (prefix / "lib/cmake/GTest/GTestConfig.cmake").is_file():
             raise RuntimeError("Install mingw-w64-ucrt-x86_64-gtest in the selected UCRT64 prefix.")
+        version = subprocess.check_output([str(tools / "bin/g++.exe"), "-dumpfullversion",
+                                           "-dumpversion"], text=True, timeout=10).strip()
+        if version != "16.2.0":
+            raise RuntimeError(f"Validated external GCC 16.2.0 required; found {version}.")
 
     override = os.environ.get("CPPAPPLAB_NATIVE_BUILD_ROOT")
     cache = Path(override).absolute() if override else Path(tempfile.gettempdir()) / "CppAppLab-native-build"
@@ -137,7 +142,7 @@ def verify_tools(binary: Path, prefix: Path) -> None:
     target = subprocess.check_output([str(prefix / "bin/g++.exe"), "-dumpmachine"],
                                      text=True, timeout=10).strip()
     if target != "x86_64-w64-mingw32":
-        raise RuntimeError("Bundled compiler target is not native Windows x64.")
+        raise RuntimeError("Selected compiler target is not native Windows x64.")
     print("Compiler target:", target, flush=True)
     for command in [binary, *(prefix / "bin" / name for name in
                               ("g++.exe", "cmake.exe", "ctest.exe", "ninja.exe", "gdb.exe"))]:
@@ -195,6 +200,8 @@ def main() -> int:
         if args.cli is not None:
             return subprocess.call([str(binary), *args.cli], cwd=root)
         print("CppAppLab Windows 原生候选包", flush=True)
+        if (root / "EXTERNAL_TOOLCHAIN").is_file():
+            print("外部工具链模式：使用已安装的 Python 与 UCRT64。", flush=True)
         if (root / "EXTERNAL_TOOLCHAIN").is_file() and not args.verify_tools:
             verify_tools(binary, prefix)
         if not symlink_capability():

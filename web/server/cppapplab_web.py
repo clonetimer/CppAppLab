@@ -1597,8 +1597,8 @@ class CppAppLabRequestHandler(BaseHTTPRequestHandler):
                 available = modern_cpp.native_compiler() is not None
                 topics = [
                     dict(topic, toolchain_present=available, execution_available=available,
-                         compiler_profile="Windows 随包 GCC 16.2.0",
-                         environment_reason="需要已验证的 Windows 免安装包工具链。")
+                         compiler_profile=modern_cpp.native_profile_label(),
+                         environment_reason="需要已验证的 Windows 原生 GCC 16.2.0 工具链。")
                     if topic["id"] in modern_cpp.BY_ID else
                     dict(topic, execution_available=False,
                          environment_reason="Windows 原生经典知识实验尚待验证；可阅读知识说明。")
@@ -1611,8 +1611,8 @@ class CppAppLabRequestHandler(BaseHTTPRequestHandler):
             if NATIVE_WINDOWS:
                 available = modern_projects.toolchain_present()
                 projects = [dict(project, execution_available=available,
-                                 compiler_profile="Windows 随包 GCC 16.2.0",
-                                 environment_reason="需要已验证的 Windows 免安装包工具链。")
+                                 compiler_profile=modern_cpp.native_profile_label(),
+                                 environment_reason="需要已验证的 Windows 原生 GCC 16.2.0 工具链。")
                             for project in projects]
             self._send_json(200, {"projects": projects})
             return
@@ -1986,7 +1986,7 @@ class CppAppLabRequestHandler(BaseHTTPRequestHandler):
 
     def _modern_project_action(self, project_id: str, action: str) -> None:
         if NATIVE_WINDOWS and not modern_projects.toolchain_present():
-            raise ApiError(409, "需要已验证的 Windows 免安装包工具链。")
+            raise ApiError(409, "需要已验证的 Windows 原生 GCC 16.2.0 工具链。")
         if project_id not in modern_projects.PROJECTS or action not in {"start", "save", "check"}:
             raise ApiError(404, "Unknown modern project or action.")
         value = self._read_json()

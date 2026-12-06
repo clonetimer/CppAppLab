@@ -107,7 +107,7 @@ def toolchain_present() -> bool:
 
 
 def compiler_profile() -> str:
-    return "native-windows-bundled-gcc16" if NATIVE_WINDOWS else "linux-gcc13"
+    return modern_cpp.native_profile() if NATIVE_WINDOWS else "linux-gcc13"
 
 
 def directory(path: Path, create: bool = False) -> Path:

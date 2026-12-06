@@ -15,7 +15,7 @@ NATIVE_VERSION = "16.2.0"
 
 
 def native_compiler() -> Path | None:
-    # Enabled only for the verified portable profile, not an arbitrary PATH compiler.
+    # Enabled only for an explicitly configured native sysroot, never arbitrary PATH.
     value = os.environ.get("CPPAPPLAB_NATIVE_SYSROOT")
     if os.name != "nt" or not value:
         return None
@@ -25,6 +25,18 @@ def native_compiler() -> Path | None:
             not (prefix / "include/wchar.h").is_file()):
         return None
     return compiler
+
+
+def native_profile() -> str:
+    return ("native-windows-external-gcc16" if os.environ.get("CPPAPPLAB_NATIVE_PROFILE") == "external"
+            else "native-windows-bundled-gcc16")
+
+
+def native_profile_label() -> str:
+    return ("Windows 外部 GCC 16.2.0" if native_profile() == "native-windows-external-gcc16"
+            else "Windows 随包 GCC 16.2.0")
+
+
 TOPICS = (
     {
         "id": "cpp20-concepts",
@@ -247,9 +259,9 @@ def run(topic_id: str, variant: str,
     selected = native_compiler() if native else None
     if native and selected is None:
         return dict(result, status="TOOLCHAIN_UNAVAILABLE",
-                    expected="Verified bundled Windows GCC 16.2.0 required; no fallback")
+                    expected="Verified native Windows GCC 16.2.0 required; no fallback")
     compiler = str(selected) if native else COMPILER
-    profile = "native-windows-bundled-gcc16" if native else "linux-gcc13"
+    profile = native_profile() if native else "linux-gcc13"
     result["compiler_profile"] = profile
     with tempfile.TemporaryDirectory(prefix="cppapplab-modern-") as directory:
         root = Path(directory)
@@ -271,7 +283,7 @@ def run(topic_id: str, variant: str,
         version_ok = compiler_version == NATIVE_VERSION if native else compiler_version.startswith("13.")
         if not successful(version) or not version_ok:
             return dict(result, status="TOOLCHAIN_UNAVAILABLE",
-                        expected=("Bundled native GCC 16.2.0 required" if native else
+                        expected=("Native GCC 16.2.0 required" if native else
                                   "GCC 13.x required; no fallback to C++17"))
         if native:
             target = step("target", [compiler, "-dumpmachine"], 5)

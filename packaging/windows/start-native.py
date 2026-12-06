@@ -87,6 +87,11 @@ def configure(root: Path, web) -> tuple[Path, Path]:
     os.environ["CPPAPPLAB_NATIVE_SYSROOT"] = tools.as_posix()
     os.environ["CPPAPPLAB_DATA_DIR"] = str(root)
     os.environ["CPPAPPLAB_LAUNCH_COMMAND"] = str(root / "cppapplab.cmd")
+    if external:
+        os.environ["CPPAPPLAB_PYTHON"] = str(runtime)
+        os.environ["CPPAPPLAB_UCRT64_ROOT"] = str(prefix)
+        if not list((prefix / "lib/cmake/GTest").glob("GTestConfig.cmake")):
+            raise RuntimeError("Install mingw-w64-ucrt-x86_64-gtest in the selected UCRT64 prefix.")
 
     override = os.environ.get("CPPAPPLAB_NATIVE_BUILD_ROOT")
     cache = Path(override).absolute() if override else Path(tempfile.gettempdir()) / "CppAppLab-native-build"
@@ -190,10 +195,8 @@ def main() -> int:
         if args.cli is not None:
             return subprocess.call([str(binary), *args.cli], cwd=root)
         print("CppAppLab Windows 原生候选包", flush=True)
-        if (root / "EXTERNAL_TOOLCHAIN").is_file():
+        if (root / "EXTERNAL_TOOLCHAIN").is_file() and not args.verify_tools:
             verify_tools(binary, prefix)
-            if args.verify_tools:
-                return 0
         if not symlink_capability():
             print("注意：当前账户不能创建真实文件符号链接。W1 可用；"
                   "W2–W4 完整验收需要 Windows 开发者模式或相应权限。"

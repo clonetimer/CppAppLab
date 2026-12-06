@@ -1330,16 +1330,17 @@ int run_application_workspace(const std::filesystem::path& workspace_path,
             throw std::invalid_argument("System Lab supports only the fixed echo demonstration.");
         }
 #ifdef _WIN32
-        // This one registered action runs a fixed, trusted system program.
-        // No learner-supplied shell text or PATH/COMSPEC lookup is permitted.
+        // Use a real Windows executable with ordinary argv semantics. cmd.exe
+        // parses /c as shell text, which is incompatible with valid CRT quoting
+        // strategies used by learner implementations. No shell is needed here.
         wchar_t system_directory[MAX_PATH]{};
         const UINT length = GetSystemDirectoryW(system_directory, MAX_PATH);
         if (length == 0U || length >= MAX_PATH) {
             throw std::runtime_error("Cannot locate the Windows system directory.");
         }
         application_arguments = {
-            (std::filesystem::path(system_directory) / L"cmd.exe").u8string(),
-            "/d", "/c", "echo CppAppLab W5 fixed process demo"};
+            (std::filesystem::path(system_directory) / L"sort.exe").u8string(),
+            "w5-demo.txt"};
 #else
         application_arguments = {"/bin/echo", "CppAppLab W5 fixed process demo"};
 #endif
@@ -1427,6 +1428,34 @@ int run_application_workspace(const std::filesystem::path& workspace_path,
 
     const auto runtime_directory = build_directory / "runtime";
     ensure_real_directory(runtime_directory);
+#ifdef _WIN32
+    if (task.id == "w5.system-lab") {
+        // A one-line file makes the real sort.exe child deterministic and
+        // exercises the learner's process capture without invoking a shell.
+        const auto sample_path = runtime_directory / "w5-demo.txt";
+        constexpr std::string_view sample_text = "CppAppLab W5 fixed process demo\r\n";
+        if (std::filesystem::exists(sample_path) || std::filesystem::is_symlink(sample_path)) {
+            const auto status = std::filesystem::symlink_status(sample_path);
+            if (!std::filesystem::is_regular_file(status) || std::filesystem::is_symlink(status) ||
+                std::filesystem::file_size(sample_path) != sample_text.size()) {
+                throw std::runtime_error("The System Lab demo input is unsafe or modified.");
+            }
+            std::ifstream sample(sample_path, std::ios::binary);
+            const std::string contents((std::istreambuf_iterator<char>(sample)),
+                                       std::istreambuf_iterator<char>());
+            if (contents != sample_text) {
+                throw std::runtime_error("The System Lab demo input is modified.");
+            }
+        } else {
+            std::ofstream sample(sample_path, std::ios::binary | std::ios::trunc);
+            sample << sample_text;
+            sample.flush();
+            if (!sample) {
+                throw std::runtime_error("Cannot write the System Lab demo input.");
+            }
+        }
+    }
+#endif
     if (task.id == "w8.static-files" || task.id == "w8.router") {
         const auto document_root = runtime_directory / "www";
         ensure_real_directory(document_root);

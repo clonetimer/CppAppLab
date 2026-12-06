@@ -51,11 +51,14 @@ bool task_executable_here(const Task& task) {
     // Explicit diagnostics only; normal product gate remains at five courses.
     const char* w5 = std::getenv("CPPAPPLAB_NATIVE_R1_W5_CANDIDATE");
     const char* w6 = std::getenv("CPPAPPLAB_NATIVE_R1_W6_CANDIDATE");
+    const char* w7_echo = std::getenv("CPPAPPLAB_NATIVE_R1_W7_ECHO_CANDIDATE");
+    const bool w7_echo_enabled = w7_echo != nullptr && std::string_view(w7_echo) == "1";
     const bool w5_enabled = w5 != nullptr && std::string_view(w5) == "1";
     const bool w6_enabled = w6 != nullptr && std::string_view(w6) == "1";
     return task.week <= 4U ||
            (w5_enabled && (task.id == "w5.system-lab" ||
-                          (w6_enabled && task.id == "w6.thread-pool")));
+                          (w6_enabled && (task.id == "w6.thread-pool" ||
+                                          (w7_echo_enabled && task.id == "w7.tcp-echo")))));
 #else
     (void)task;
     return true;
@@ -1224,6 +1227,11 @@ int build_application_workspace(const std::filesystem::path& workspace_path) {
     if (profile->link_threads) {
         arguments.push_back("-pthread");
     }
+#ifdef _WIN32
+    if (task.id == "w7.tcp-echo") {
+        arguments.push_back("-lws2_32");
+    }
+#endif
     arguments.push_back("-o");
 #ifdef _WIN32
     arguments.push_back(executable.lexically_relative(workspace.root).generic_string());
@@ -1241,6 +1249,11 @@ int build_application_workspace(const std::filesystem::path& workspace_path) {
     for (const std::string& relative : profile->platform_sources) {
         std::cout << " [platform] " << relative;
     }
+#ifdef _WIN32
+    if (task.id == "w7.tcp-echo") {
+        std::cout << " -lws2_32";
+    }
+#endif
     std::cout << " -o .cppapplab/application/learner_app\n";
 
     const ProcessResult compilation = run_process(

@@ -46,6 +46,9 @@ int main(int argc, char** argv) {
         if (std::string(argv[1]) == "server" && argc == 3) {
             cppapplab::net::TcpEchoServer server(port);
             std::cout << "listening on 127.0.0.1:" << server.port() << '\n';
+#ifdef _WIN32
+            std::cout << std::flush;
+#endif
             server.serve_one();
             return 0;
         }

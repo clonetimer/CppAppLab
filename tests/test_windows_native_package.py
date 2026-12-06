@@ -628,6 +628,88 @@ def verify(archive: Path, external_prefix: Path | None = None,
                         assert result["passed"] and "Acceptance: 34/34" in result["summary"], (result, w6_log())
                         stop(proc)
                         proc = None
+                        # Echo is intentionally the sole working guided starter.
+                        if os.environ.get("CPPAPPLAB_CI_NATIVE_R1_W7_ECHO") == "1":
+                            env["CPPAPPLAB_NATIVE_R1_W7_ECHO_CANDIDATE"] = "1"
+                            proc, _ = start(log, expected_native_count=8)
+                            token = request("/api/v1/session")["csrf_token"]
+                            echo_id = "w7.tcp-echo"
+                            assert states()[w6_id] == "PASSED", states()
+                            assert states()[echo_id] == "AVAILABLE", states()
+                            assert states()["w7.tcp-chat"] == "LINUX/WSL2 REQUIRED", states()
+                            opened = request(f"/api/v1/tasks/{echo_id}/start", "POST", {})
+                            assert opened["workspace_ready"] and not opened["resumed"], opened
+                            echo_workspace = home / "cppapplab-work" / echo_id
+                            assert (echo_workspace / ".cppapplab-workspace").is_file()
+                            echo_endpoint = f"/api/v1/workspaces/{echo_id}"
+                            def echo_log():
+                                return (echo_workspace / ".cppapplab/last-check.log").read_text(
+                                    encoding="utf-8", errors="replace")
+                            starter = w5_cli("check", str(echo_workspace))
+                            assert starter.returncode == 0 and "Acceptance: 32/32" in starter.stdout, (starter.stdout, echo_log())
+                            assert states()[echo_id] == "PASSED", states()
+                            detail = request(f"/api/v1/tasks/{echo_id}")
+                            assert detail["service_profile"] is None, detail
+                            request(echo_endpoint + "/service/start", "POST", {}, status=409)
+                            echo_reference = package / "labs/w7/tcp-echo/reference"
+                            for relative in detail["source_files"]:
+                                saved = request(echo_endpoint + "/files/" + relative, "PUT",
+                                                {"content": (echo_reference / relative).read_text(encoding="utf-8")})
+                                assert saved["saved"], saved
+                            result = request(echo_endpoint + "/check", "POST", {})
+                            assert result["passed"] and "Acceptance: 32/32" in result["summary"], (result, echo_log())
+                            assert states()[echo_id] == "PASSED", states()
+                            assert (echo_workspace / ".cppapplab/evidence.txt").is_file()
+                            built = request(echo_endpoint + "/app-build", "POST", {})
+                            assert built["success"], built
+                            # Harness-owned bounded server, not the unported Web
+                            # persistent supervisor. The client is the actual CLI.
+                            app = echo_workspace / ".cppapplab/application/learner_app.exe"
+                            assert app.is_file()
+                            demo_env = dict(env)
+                            demo_env["PATH"] = str(prefix / "bin") + os.pathsep + env["PATH"]
+                            ready_log = base / "w7-echo-server.log"
+                            with ready_log.open("wb") as output:
+                                server = subprocess.Popen([str(app), "server", "0"], env=demo_env,
+                                                          cwd=echo_workspace, stdout=output,
+                                                          stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+                                try:
+                                    deadline = time.monotonic() + 10
+                                    echo_port = None
+                                    while time.monotonic() < deadline:
+                                        for line in ready_log.read_text(encoding="utf-8", errors="replace").splitlines():
+                                            if line.startswith("listening on 127.0.0.1:"):
+                                                echo_port = int(line.rsplit(":", 1)[1])
+                                                break
+                                        if echo_port is not None or server.poll() is not None:
+                                            break
+                                        time.sleep(0.05)
+                                    assert echo_port is not None and 0 < echo_port <= 65535, ready_log.read_bytes()
+                                    message = "CppAppLab W7 real loopback echo"
+                                    client = w5_cli("app-run", str(echo_workspace), "client", str(echo_port), message)
+                                    assert client.returncode == 0 and message in client.stdout, client.stdout
+                                    assert server.wait(timeout=10) == 0, ready_log.read_bytes()
+                                finally:
+                                    if server.poll() is None:
+                                        server.kill()
+                                        server.wait(timeout=10)
+                            stop(proc)
+                            proc = None
+                            proc, _ = start(log, expected_native_count=8)
+                            token = request("/api/v1/session")["csrf_token"]
+                            assert states()[echo_id] == "PASSED", states()
+                            assert request(f"/api/v1/tasks/{echo_id}/start", "POST", {})["resumed"]
+                            relative = "src/tcp_echo.cpp"
+                            original = (echo_reference / relative).read_text(encoding="utf-8")
+                            request(echo_endpoint + "/files/" + relative, "PUT",
+                                    {"content": original + "\n// R1 W7 Echo stale acceptance probe\n"})
+                            assert states()[echo_id] == "STALE", states()
+                            result = request(echo_endpoint + "/check", "POST", {})
+                            assert result["passed"] and "Acceptance: 32/32" in result["summary"], (result, echo_log())
+                            stop(proc)
+                            proc = None
+                            del env["CPPAPPLAB_NATIVE_R1_W7_ECHO_CANDIDATE"]
+                            print(f"[PASS] R1 {profile} W7 Echo extracted candidate: starter/reference 32/32; real learner CLI loopback; restart/resume/stale; persistent Web service excluded.", flush=True)
                         del env["CPPAPPLAB_NATIVE_R1_W6_CANDIDATE"]
                         print(f"[PASS] R1 {profile} W6 extracted EXE/Web/CLI candidate: 34/34; starter FAIL, application demo, restart/resume/stale.", flush=True)
                     del env["CPPAPPLAB_NATIVE_R1_W5_CANDIDATE"]
@@ -635,6 +717,7 @@ def verify(archive: Path, external_prefix: Path | None = None,
                     token = request("/api/v1/session")["csrf_token"]
                     assert states()[task_id] == "LINUX/WSL2 REQUIRED", states()
                     assert states()["w6.thread-pool"] == "LINUX/WSL2 REQUIRED", states()
+                    assert states()["w7.tcp-echo"] == "LINUX/WSL2 REQUIRED", states()
                     print(f"[PASS] R1 {profile} W5 extracted EXE/Web/CLI candidate: 31/31; starter FAIL, application demo, restart/resume/stale, default gate restored.", flush=True)
 
             except BaseException:

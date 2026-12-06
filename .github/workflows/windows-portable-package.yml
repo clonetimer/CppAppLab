@@ -111,6 +111,7 @@ jobs:
           CPPAPPLAB_CI_EXCHANGE_OUTPUT: ${{ runner.temp }}/cppapplab-ci-source-exchange
           CPPAPPLAB_CI_NATIVE_R1_W5: ${{ github.event.pull_request.number == 110 && '1' || '0' }}
           CPPAPPLAB_CI_NATIVE_R1_W6: ${{ github.event.pull_request.number == 110 && '1' || '0' }}
+          CPPAPPLAB_CI_NATIVE_R1_W7_ECHO: ${{ github.event.pull_request.number == 110 && '1' || '0' }}
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'cppapplab-native-package'
           $archives = @(Get-ChildItem -LiteralPath $out -Filter '*.zip' -File)
@@ -161,6 +162,7 @@ jobs:
           MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
           CPPAPPLAB_CI_NATIVE_R1_W5: ${{ github.event.pull_request.number == 110 && '1' || '0' }}
           CPPAPPLAB_CI_NATIVE_R1_W6: ${{ github.event.pull_request.number == 110 && '1' || '0' }}
+          CPPAPPLAB_CI_NATIVE_R1_W7_ECHO: ${{ github.event.pull_request.number == 110 && '1' || '0' }}
         run: |
           $lean = Join-Path $env:RUNNER_TEMP 'cppapplab-lean-package'
           $archives = @(Get-ChildItem -LiteralPath $lean -Filter '*.zip' -File)

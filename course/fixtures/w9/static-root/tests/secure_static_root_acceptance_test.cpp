@@ -65,6 +65,46 @@ class TemporaryTree {
     std::filesystem::path root_;
 };
 
+// MinGW libstdc++ may report ENOSYS for filesystem symlink creation.
+void create_fixture_symlink(const std::filesystem::path& target,
+                            const std::filesystem::path& link, bool directory) {
+#ifdef _WIN32
+    const DWORD kind = directory ? SYMBOLIC_LINK_FLAG_DIRECTORY : 0U;
+    // SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE (Windows 10 version 1703+).
+    constexpr DWORD allow_unprivileged = 0x2U;
+    if (!::CreateSymbolicLinkW(link.c_str(), target.c_str(), kind | allow_unprivileged)) {
+        const DWORD error = ::GetLastError();
+        // Retry only if the optional flag is unsupported; never skip on privilege errors.
+        if (error != ERROR_INVALID_PARAMETER) {
+            throw std::system_error(static_cast<int>(error), std::system_category(),
+                                    "CreateSymbolicLinkW fixture");
+        }
+        if (!::CreateSymbolicLinkW(link.c_str(), target.c_str(), kind)) {
+            throw std::system_error(static_cast<int>(::GetLastError()), std::system_category(),
+                                    "CreateSymbolicLinkW fixture");
+        }
+    }
+    WIN32_FIND_DATAW data{};
+    const HANDLE found = ::FindFirstFileW(link.c_str(), &data);
+    if (found == INVALID_HANDLE_VALUE) {
+        throw std::system_error(static_cast<int>(::GetLastError()), std::system_category(),
+                                "inspect fixture symbolic link");
+    }
+    (void)::FindClose(found);
+    if ((data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0 ||
+        data.dwReserved0 != IO_REPARSE_TAG_SYMLINK ||
+        ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) != directory) {
+        throw std::runtime_error("fixture is not the requested native symbolic link");
+    }
+#else
+    if (directory) {
+        std::filesystem::create_directory_symlink(target, link);
+    } else {
+        std::filesystem::create_symlink(target, link);
+    }
+#endif
+}
+
 [[nodiscard]] HttpRequest make_request(std::string method, std::string target) {
     HttpRequest request;
     request.method = std::move(method);
@@ -243,7 +283,7 @@ TEST(SecureStaticRootAcceptanceTest, RejectsFinalComponentSymlink) {
         std::ofstream output(outside);
         output << "outside";
     }
-    std::filesystem::create_symlink(outside, tree.root() / "link.txt");
+    create_fixture_symlink(outside, tree.root() / "link.txt", false);
     const HttpResponse response =
         StaticFileHandler(tree.root()).handle(make_request("GET", "/link.txt"));
     EXPECT_EQ(response.status_code, 404);
@@ -257,7 +297,7 @@ TEST(SecureStaticRootAcceptanceTest, RejectsIntermediateDirectorySymlink) {
         std::ofstream output(outside / "secret.txt");
         output << "outside";
     }
-    std::filesystem::create_directory_symlink(outside, tree.root() / "escape");
+    create_fixture_symlink(outside, tree.root() / "escape", true);
     const HttpResponse response =
         StaticFileHandler(tree.root()).handle(make_request("GET", "/escape/secret.txt"));
     EXPECT_EQ(response.status_code, 404);
@@ -346,7 +386,7 @@ TEST(SecureStaticRootAcceptanceTest, SharedHandlerCopyRetainsRootDescriptorLifet
 TEST(SecureStaticRootAcceptanceTest, RejectsSymlinkAsDocumentRoot) {
     TemporaryTree tree;
     const auto link = tree.base() / "root-link";
-    std::filesystem::create_directory_symlink(tree.root(), link);
+    create_fixture_symlink(tree.root(), link, true);
     EXPECT_THROW((StaticFileHandler{link}), std::system_error);
 }
 

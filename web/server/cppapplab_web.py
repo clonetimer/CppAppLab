@@ -555,9 +555,11 @@ class CppAppLabWebServer(ThreadingHTTPServer):
         self.service_janitor.start()
 
     def task_executable(self, task: dict[str, Any]) -> bool:
+        w5 = self.child_env.get("CPPAPPLAB_NATIVE_R1_W5_CANDIDATE") == "1"
+        w6 = self.child_env.get("CPPAPPLAB_NATIVE_R1_W6_CANDIDATE") == "1"
         return (not NATIVE_WINDOWS or task["week"] <= 4 or
-                (task["id"] == "w5.system-lab" and
-                 self.child_env.get("CPPAPPLAB_NATIVE_R1_W5_CANDIDATE") == "1"))
+                (w5 and (task["id"] == "w5.system-lab" or
+                         (w6 and task["id"] == "w6.thread-pool"))))
 
     def require_task_environment(self, task_id: str) -> None:
         task = self.task_by_id.get(task_id)

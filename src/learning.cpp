@@ -48,12 +48,14 @@ constexpr std::size_t kMaxProgramOutput = 16U * 1024U;
 
 bool task_executable_here(const Task& task) {
 #ifdef _WIN32
-    // Explicit diagnostic opt-in for the unaccepted W5 candidate. The normal
-    // product gate stays at five courses until extracted-package acceptance.
-    const char* candidate = std::getenv("CPPAPPLAB_NATIVE_R1_W5_CANDIDATE");
+    // Explicit diagnostics only; normal product gate remains at five courses.
+    const char* w5 = std::getenv("CPPAPPLAB_NATIVE_R1_W5_CANDIDATE");
+    const char* w6 = std::getenv("CPPAPPLAB_NATIVE_R1_W6_CANDIDATE");
+    const bool w5_enabled = w5 != nullptr && std::string_view(w5) == "1";
+    const bool w6_enabled = w6 != nullptr && std::string_view(w6) == "1";
     return task.week <= 4U ||
-           (task.id == "w5.system-lab" && candidate != nullptr &&
-            std::string_view(candidate) == "1");
+           (w5_enabled && (task.id == "w5.system-lab" ||
+                          (w6_enabled && task.id == "w6.thread-pool")));
 #else
     (void)task;
     return true;
@@ -1327,7 +1329,20 @@ int run_application_workspace(const std::filesystem::path& workspace_path,
         if (action != "echo" || requested.size() != 1U) {
             throw std::invalid_argument("System Lab supports only the fixed echo demonstration.");
         }
+#ifdef _WIN32
+        // This one registered action runs a fixed, trusted system program.
+        // No learner-supplied shell text or PATH/COMSPEC lookup is permitted.
+        wchar_t system_directory[MAX_PATH]{};
+        const UINT length = GetSystemDirectoryW(system_directory, MAX_PATH);
+        if (length == 0U || length >= MAX_PATH) {
+            throw std::runtime_error("Cannot locate the Windows system directory.");
+        }
+        application_arguments = {
+            (std::filesystem::path(system_directory) / L"cmd.exe").u8string(),
+            "/d", "/c", "echo CppAppLab W5 fixed process demo"};
+#else
         application_arguments = {"/bin/echo", "CppAppLab W5 fixed process demo"};
+#endif
     } else if (task.id == "w6.thread-pool") {
         if (action != "demo" || requested.size() != 1U) {
             throw std::invalid_argument("Thread-pool task supports only the fixed demo action.");

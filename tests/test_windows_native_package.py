@@ -550,6 +550,11 @@ def verify(archive: Path, external_prefix: Path | None = None,
                     assert result["passed"] and "Acceptance: 31/31" in result["summary"], (result, w5_log())
                     assert states()[task_id] == "PASSED", states()
                     assert (workspace / ".cppapplab/evidence.txt").is_file()
+                    built = request(endpoint + "/app-build", "POST", {})
+                    assert built["success"], built
+                    demo = request(endpoint + "/app-run", "POST", {"action": "echo", "values": []})
+                    assert demo["success"] and not demo["records_evidence"], demo
+                    assert "CppAppLab W5 fixed process demo" in demo["output"], demo
                     checked = w5_cli("check", str(workspace))
                     assert checked.returncode == 0 and "Acceptance: 31/31" in checked.stdout, (checked.stdout, w5_log())
                     stop(proc)
@@ -567,11 +572,70 @@ def verify(archive: Path, external_prefix: Path | None = None,
                     assert result["passed"] and "Acceptance: 31/31" in result["summary"], (result, w5_log())
                     stop(proc)
                     proc = None
+                    # W6 is a separate diagnostic, enabled only after W5 passes.
+                    # Preserve both original candidate gating and default exchange.
+                    if os.environ.get("CPPAPPLAB_CI_NATIVE_R1_W6") == "1":
+                        env["CPPAPPLAB_NATIVE_R1_W6_CANDIDATE"] = "1"
+                        proc, _ = start(log, expected_native_count=7)
+                        token = request("/api/v1/session")["csrf_token"]
+                        w6_id = "w6.thread-pool"
+                        assert states()["w5.system-lab"] == "PASSED", states()
+                        assert states()[w6_id] == "AVAILABLE", states()
+                        assert states()["w7.tcp-echo"] == "LINUX/WSL2 REQUIRED", states()
+                        opened = request(f"/api/v1/tasks/{w6_id}/start", "POST", {})
+                        assert opened["workspace_ready"] and not opened["resumed"], opened
+                        w6_workspace = home / "cppapplab-work" / w6_id
+                        assert (w6_workspace / ".cppapplab-workspace").is_file()
+                        w6_endpoint = f"/api/v1/workspaces/{w6_id}"
+                        red = w5_cli("check", str(w6_workspace))
+                        assert red.returncode == 1 and "Result: FAIL" in red.stdout, red.stdout
+                        def w6_log():
+                            return (w6_workspace / ".cppapplab/last-check.log").read_text(
+                                encoding="utf-8", errors="replace")
+                        assert "TODO(W6-TEST-" in w6_log(), w6_log()
+                        assert states()[w6_id] == "NEEDS WORK", states()
+                        detail = request(f"/api/v1/tasks/{w6_id}")
+                        w6_reference = package / "labs/w6/thread-pool/reference"
+                        for relative in detail["source_files"]:
+                            source = (w6_reference / "src" / Path(relative).name
+                                      if relative.startswith("tests/") else w6_reference / relative)
+                            saved = request(w6_endpoint + "/files/" + relative, "PUT",
+                                            {"content": source.read_text(encoding="utf-8")})
+                            assert saved["saved"], saved
+                        result = request(w6_endpoint + "/check", "POST", {})
+                        assert result["passed"] and "Acceptance: 34/34" in result["summary"], (result, w6_log())
+                        assert states()[w6_id] == "PASSED", states()
+                        assert (w6_workspace / ".cppapplab/evidence.txt").is_file()
+                        built = request(w6_endpoint + "/app-build", "POST", {})
+                        assert built["success"], built
+                        demo = request(w6_endpoint + "/app-run", "POST", {"action": "demo", "values": []})
+                        assert demo["success"] and not demo["records_evidence"], demo
+                        assert "CppAppLab W6" in demo["output"] and "42" in demo["output"], demo
+                        checked = w5_cli("check", str(w6_workspace))
+                        assert checked.returncode == 0 and "Acceptance: 34/34" in checked.stdout, (checked.stdout, w6_log())
+                        stop(proc)
+                        proc = None
+                        proc, _ = start(log, expected_native_count=7)
+                        token = request("/api/v1/session")["csrf_token"]
+                        assert states()[w6_id] == "PASSED", states()
+                        assert request(f"/api/v1/tasks/{w6_id}/start", "POST", {})["resumed"]
+                        relative = "src/thread_pool.cpp"
+                        original = (w6_reference / relative).read_text(encoding="utf-8")
+                        request(w6_endpoint + "/files/" + relative, "PUT",
+                                {"content": original + "\n// R1 W6 stale acceptance probe\n"})
+                        assert states()[w6_id] == "STALE", states()
+                        result = request(w6_endpoint + "/check", "POST", {})
+                        assert result["passed"] and "Acceptance: 34/34" in result["summary"], (result, w6_log())
+                        stop(proc)
+                        proc = None
+                        del env["CPPAPPLAB_NATIVE_R1_W6_CANDIDATE"]
+                        print(f"[PASS] R1 {profile} W6 extracted EXE/Web/CLI candidate: 34/34; starter FAIL, application demo, restart/resume/stale.", flush=True)
                     del env["CPPAPPLAB_NATIVE_R1_W5_CANDIDATE"]
                     proc, _ = start(log)
                     token = request("/api/v1/session")["csrf_token"]
                     assert states()[task_id] == "LINUX/WSL2 REQUIRED", states()
-                    print("[PASS] R1 opt-in W5 extracted EXE/Web/CLI candidate: 31/31; starter FAIL, restart/resume/stale, default gate restored.", flush=True)
+                    assert states()["w6.thread-pool"] == "LINUX/WSL2 REQUIRED", states()
+                    print(f"[PASS] R1 {profile} W5 extracted EXE/Web/CLI candidate: 31/31; starter FAIL, application demo, restart/resume/stale, default gate restored.", flush=True)
 
             except BaseException:
                 log.flush()

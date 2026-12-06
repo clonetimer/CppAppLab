@@ -17,6 +17,9 @@ target_compile_options(tcp_echo_options INTERFACE -Wall -Wextra -Wpedantic -Wsha
 add_library(tcp_echo_core src/tcp_echo.cpp)
 target_include_directories(tcp_echo_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(tcp_echo_core PUBLIC tcp_echo_options Threads::Threads)
+if(WIN32)
+    target_link_libraries(tcp_echo_core PUBLIC ws2_32)
+endif()
 
 add_executable(tcp-echo src/main.cpp)
 target_link_libraries(tcp-echo PRIVATE tcp_echo_core)

@@ -1,11 +1,17 @@
 #include "http_load_probe.hpp"
 
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <climits>
+#else
 #include <arpa/inet.h>
 #include <cerrno>
-#include <cstdint>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#endif
+#include <cstdint>
 
 #include <algorithm>
 #include <atomic>
@@ -24,35 +30,74 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
+#ifdef _WIN32
+using SocketHandle = SOCKET;
+constexpr SocketHandle kInvalidSocket = INVALID_SOCKET;
+using PollDescriptor = WSAPOLLFD;
+constexpr short kReadEvent = POLLRDNORM;
+constexpr short kWriteEvent = POLLWRNORM;
+class WinsockRuntime {
+   public:
+    WinsockRuntime() {
+        WSADATA data{};
+        const int result = ::WSAStartup(MAKEWORD(2, 2), &data);
+        if (result != 0) {
+            throw std::runtime_error("WSAStartup failed: " + std::to_string(result));
+        }
+        if (LOBYTE(data.wVersion) != 2 || HIBYTE(data.wVersion) != 2) {
+            (void)::WSACleanup();
+            throw std::runtime_error("Winsock 2.2 is required");
+        }
+    }
+    ~WinsockRuntime() { (void)::WSACleanup(); }
+    WinsockRuntime(const WinsockRuntime&) = delete;
+    WinsockRuntime& operator=(const WinsockRuntime&) = delete;
+};
+
+void close_socket(SocketHandle fd) noexcept { (void)::closesocket(fd); }
+bool interrupted() noexcept { return ::WSAGetLastError() == WSAEINTR; }
+bool would_block() noexcept { return ::WSAGetLastError() == WSAEWOULDBLOCK; }
+#else
+using SocketHandle = int;
+constexpr SocketHandle kInvalidSocket = -1;
+using PollDescriptor = pollfd;
+constexpr short kReadEvent = POLLIN;
+constexpr short kWriteEvent = POLLOUT;
+
+void close_socket(SocketHandle fd) noexcept { (void)::close(fd); }
+bool interrupted() noexcept { return errno == EINTR; }
+bool would_block() noexcept { return errno == EAGAIN || errno == EWOULDBLOCK; }
+#endif
+
 class UniqueFd {
    public:
-    explicit UniqueFd(int fd = -1) noexcept : fd_(fd) {}
+    explicit UniqueFd(SocketHandle fd = kInvalidSocket) noexcept : fd_(fd) {}
     UniqueFd(const UniqueFd&) = delete;
     UniqueFd& operator=(const UniqueFd&) = delete;
     UniqueFd(UniqueFd&& other) noexcept : fd_(other.fd_) {
-        other.fd_ = -1;
+        other.fd_ = kInvalidSocket;
     }
     UniqueFd& operator=(UniqueFd&& other) noexcept {
         if (this != &other) {
-            if (fd_ >= 0) {
-                (void)::close(fd_);
+            if (fd_ != kInvalidSocket) {
+                close_socket(fd_);
             }
             fd_ = other.fd_;
-            other.fd_ = -1;
+            other.fd_ = kInvalidSocket;
         }
         return *this;
     }
     ~UniqueFd() {
-        if (fd_ >= 0) {
-            (void)::close(fd_);
+        if (fd_ != kInvalidSocket) {
+            close_socket(fd_);
         }
     }
-    [[nodiscard]] int get() const noexcept {
+    [[nodiscard]] SocketHandle get() const noexcept {
         return fd_;
     }
 
    private:
-    int fd_;
+    SocketHandle fd_;
 };
 
 void validate_config(const HttpLoadProbeConfig& config) {
@@ -78,8 +123,8 @@ void validate_config(const HttpLoadProbeConfig& config) {
     }
 }
 
-[[nodiscard]] bool wait_for_fd(int fd, short events, std::chrono::milliseconds timeout) {
-    pollfd descriptor{};
+[[nodiscard]] bool wait_for_fd(SocketHandle fd, short events, std::chrono::milliseconds timeout) {
+    PollDescriptor descriptor{};
     descriptor.fd = fd;
     descriptor.events = events;
     const auto deadline = Clock::now() + timeout;
@@ -90,24 +135,39 @@ void validate_config(const HttpLoadProbeConfig& config) {
             return false;
         }
         const auto bounded = std::min<std::int64_t>(remaining.count(), 30000);
+#ifdef _WIN32
+        const int result = ::WSAPoll(&descriptor, 1, static_cast<int>(bounded));
+#else
         const int result = ::poll(&descriptor, 1, static_cast<int>(bounded));
+#endif
         if (result > 0) {
             return (descriptor.revents & (events | POLLERR | POLLHUP)) != 0;
         }
         if (result == 0) {
             return false;
         }
-        if (errno != EINTR) {
+        if (!interrupted()) {
             return false;
         }
     }
 }
 
 [[nodiscard]] UniqueFd connect_client(const HttpLoadProbeConfig& config) {
+#ifdef _WIN32
+    UniqueFd socket_fd(::WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP, nullptr, 0,
+                                   WSA_FLAG_NO_HANDLE_INHERIT));
+#else
     UniqueFd socket_fd(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0));
-    if (socket_fd.get() < 0) {
+#endif
+    if (socket_fd.get() == kInvalidSocket) {
         return UniqueFd{};
     }
+#ifdef _WIN32
+    u_long nonblocking = 1;
+    if (::ioctlsocket(socket_fd.get(), FIONBIO, &nonblocking) == SOCKET_ERROR) {
+        return UniqueFd{};
+    }
+#endif
 
     sockaddr_in address{};
     address.sin_family = AF_INET;
@@ -118,41 +178,60 @@ void validate_config(const HttpLoadProbeConfig& config) {
 
     const int result =
         ::connect(socket_fd.get(), reinterpret_cast<const sockaddr*>(&address), sizeof(address));
+#ifdef _WIN32
+    if (result == SOCKET_ERROR && !would_block()) {
+        return UniqueFd{};
+    }
+#else
     if (result < 0 && errno != EINPROGRESS) {
         return UniqueFd{};
     }
-    if (result < 0 && !wait_for_fd(socket_fd.get(), POLLOUT, config.timeout)) {
+#endif
+    if (result < 0 && !wait_for_fd(socket_fd.get(), kWriteEvent, config.timeout)) {
         return UniqueFd{};
     }
 
     int socket_error = 0;
+#ifdef _WIN32
+    int error_size = sizeof(socket_error);
+    const int option_result = ::getsockopt(socket_fd.get(), SOL_SOCKET, SO_ERROR,
+                                           reinterpret_cast<char*>(&socket_error), &error_size);
+#else
     socklen_t error_size = sizeof(socket_error);
-    if (::getsockopt(socket_fd.get(), SOL_SOCKET, SO_ERROR, &socket_error, &error_size) < 0 ||
-        socket_error != 0) {
+    const int option_result = ::getsockopt(socket_fd.get(), SOL_SOCKET, SO_ERROR,
+                                           &socket_error, &error_size);
+#endif
+    if (option_result < 0 || socket_error != 0) {
         return UniqueFd{};
     }
 
     return socket_fd;
 }
 
-[[nodiscard]] bool send_all(int fd, std::string_view bytes, std::chrono::milliseconds timeout) {
+[[nodiscard]] bool send_all(SocketHandle fd, std::string_view bytes, std::chrono::milliseconds timeout) {
     std::size_t offset = 0U;
     const auto deadline = Clock::now() + timeout;
     while (offset < bytes.size()) {
+#ifdef _WIN32
+        const auto count = static_cast<int>(std::min(bytes.size() - offset,
+                                                     static_cast<std::size_t>(INT_MAX)));
+        const int sent = ::send(fd, bytes.data() + offset, count, 0);
+#else
         const ssize_t sent =
             ::send(fd, bytes.data() + offset, bytes.size() - offset, MSG_NOSIGNAL | MSG_DONTWAIT);
+#endif
         if (sent > 0) {
             offset += static_cast<std::size_t>(sent);
             continue;
         }
-        if (sent < 0 && errno == EINTR) {
+        if (sent < 0 && interrupted()) {
             continue;
         }
-        if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+        if (sent < 0 && would_block()) {
             const auto remaining =
                 std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
             if (remaining <= std::chrono::milliseconds::zero() ||
-                !wait_for_fd(fd, POLLOUT, remaining)) {
+                !wait_for_fd(fd, kWriteEvent, remaining)) {
                 return false;
             }
             continue;
@@ -167,7 +246,7 @@ struct ParsedResponse {
     std::size_t wire_bytes{0U};
 };
 
-[[nodiscard]] bool read_response(int fd, std::chrono::milliseconds timeout,
+[[nodiscard]] bool read_response(SocketHandle fd, std::chrono::milliseconds timeout,
                                  ParsedResponse& response) {
     std::string buffer;
     const auto deadline = Clock::now() + timeout;
@@ -175,16 +254,20 @@ struct ParsedResponse {
     while ((header_end = buffer.find("\r\n\r\n")) == std::string::npos) {
         const auto remaining =
             std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
-        if (remaining <= std::chrono::milliseconds::zero() || !wait_for_fd(fd, POLLIN, remaining)) {
+        if (remaining <= std::chrono::milliseconds::zero() || !wait_for_fd(fd, kReadEvent, remaining)) {
             return false;
         }
         char chunk[4096];
+#ifdef _WIN32
+        const int received = ::recv(fd, chunk, static_cast<int>(sizeof(chunk)), 0);
+#else
         const ssize_t received = ::recv(fd, chunk, sizeof(chunk), MSG_DONTWAIT);
+#endif
         if (received > 0) {
             buffer.append(chunk, static_cast<std::size_t>(received));
-        } else if (received < 0 && errno == EINTR) {
+        } else if (received < 0 && interrupted()) {
             continue;
-        } else if (received < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+        } else if (received < 0 && would_block()) {
             continue;
         } else {
             return false;
@@ -244,16 +327,20 @@ struct ParsedResponse {
     while (buffer.size() < expected_size) {
         const auto remaining =
             std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
-        if (remaining <= std::chrono::milliseconds::zero() || !wait_for_fd(fd, POLLIN, remaining)) {
+        if (remaining <= std::chrono::milliseconds::zero() || !wait_for_fd(fd, kReadEvent, remaining)) {
             return false;
         }
         char chunk[8192];
+#ifdef _WIN32
+        const int received = ::recv(fd, chunk, static_cast<int>(sizeof(chunk)), 0);
+#else
         const ssize_t received = ::recv(fd, chunk, sizeof(chunk), MSG_DONTWAIT);
+#endif
         if (received > 0) {
             buffer.append(chunk, static_cast<std::size_t>(received));
-        } else if (received < 0 && errno == EINTR) {
+        } else if (received < 0 && interrupted()) {
             continue;
-        } else if (received < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+        } else if (received < 0 && would_block()) {
             continue;
         } else {
             return false;
@@ -288,6 +375,9 @@ struct ParsedResponse {
 }  // namespace
 
 HttpLoadProbeResult run_http_load_probe(const HttpLoadProbeConfig& config) {
+#ifdef _WIN32
+    const WinsockRuntime winsock;
+#endif
     validate_config(config);
 
     const auto started = Clock::now();
@@ -304,7 +394,7 @@ HttpLoadProbeResult run_http_load_probe(const HttpLoadProbeConfig& config) {
     for (std::size_t client_index = 0U; client_index < config.client_count; ++client_index) {
         clients.emplace_back([&] {
             UniqueFd socket_fd = connect_client(config);
-            if (socket_fd.get() < 0) {
+            if (socket_fd.get() == kInvalidSocket) {
                 failed.fetch_add(static_cast<std::uint64_t>(config.requests_per_client));
                 return;
             }

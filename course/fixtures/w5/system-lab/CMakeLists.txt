@@ -43,13 +43,25 @@ if(BUILD_TESTING)
     target_link_libraries(system_lab_learner_tests PRIVATE system_lab_under_test GTest::gtest_main Threads::Threads)
     target_compile_options(system_lab_learner_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
+    if(WIN32)
+        add_executable(w5_test_child tests/w5_test_child.cpp)
+        foreach(target IN ITEMS system_lab_acceptance_tests system_lab_learner_tests)
+            target_compile_definitions(${target} PRIVATE CPPAPPLAB_W5_CHILD="$<TARGET_FILE:w5_test_child>")
+            add_dependencies(${target} w5_test_child)
+        endforeach()
+    endif()
+
     include(GoogleTest)
     gtest_discover_tests(system_lab_acceptance_tests)
     gtest_discover_tests(system_lab_learner_tests)
 
-    add_test(
-        NAME system_lab_cli_smoke
-        COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/system_lab_cli_smoke.sh" "$<TARGET_FILE:system-lab>"
-    )
+    if(WIN32)
+        add_test(NAME system_lab_cli_smoke COMMAND "${CMAKE_COMMAND}"
+            "-DAPP=$<TARGET_FILE:system-lab>" "-DCHILD=$<TARGET_FILE:w5_test_child>"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/system_lab_cli_smoke_win.cmake")
+    else()
+        add_test(NAME system_lab_cli_smoke
+            COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/system_lab_cli_smoke.sh" "$<TARGET_FILE:system-lab>")
+    endif()
     set_tests_properties(system_lab_cli_smoke PROPERTIES TIMEOUT 10)
 endif()

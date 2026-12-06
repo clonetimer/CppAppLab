@@ -625,12 +625,13 @@ std::filesystem::path fixture_for_build(const Workspace& workspace,
     const auto staged = platform_root / workspace.task->acceptance_fixture;
     windows_state_io::ensure_directory(staged);
     windows_state_io::copy_tree(fixture, staged);
-    // W2-W4 fixtures share this original platform CLI workflow script.
-    if (workspace.task->week >= 2U) {
-        const auto scripts = platform_root / "cmake";
-        windows_state_io::ensure_directory(scripts);
-        windows_state_io::copy_file(data_root() / "cmake" / "AssertTodoCliWorkflow.cmake",
-                                    scripts / "AssertTodoCliWorkflow.cmake");
+    // Preserve trusted fixture-relative CMake helpers, including the
+    // portable CLI smoke used by W6 and W8. Never copy learner CMake files.
+    const auto scripts = platform_root / "cmake";
+    windows_state_io::ensure_directory(scripts);
+    for (const auto* name : {"AssertTodoCliWorkflow.cmake", "CppAppLabCliSmoke.cmake",
+                             "AssertCliSmoke.cmake"}) {
+        windows_state_io::copy_file(data_root() / "cmake" / name, scripts / name);
     }
     return staged;
 #else

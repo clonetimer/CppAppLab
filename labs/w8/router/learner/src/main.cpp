@@ -2,6 +2,12 @@
 #include "dispatcher.hpp"
 #include "http_request_parser.hpp"
 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
+#include <cstdio>
 #include <iostream>
 #include <string>
 
@@ -25,6 +31,14 @@ int main(int argc, char** argv) {
     }
 
     try {
+#ifdef _WIN32
+        // HTTP framing and payload are bytes, not CRT text-mode lines.
+        if (::_setmode(::_fileno(stdin), _O_BINARY) == -1 ||
+            ::_setmode(::_fileno(stdout), _O_BINARY) == -1) {
+            std::cerr << "cannot set binary standard streams\n";
+            return 2;
+        }
+#endif
         constexpr std::size_t max_input = 16U * 1024U + 1024U * 1024U;
         std::string input;
         char chunk[4096];

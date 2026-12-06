@@ -5,15 +5,12 @@
 #include <algorithm>
 
 #include <array>
-#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <future>
 #include <stdexcept>
 #include <string>
-#include <sys/socket.h>
 #include <thread>
-#include <unistd.h>
 #include <vector>
 
 using namespace std::chrono_literals;
@@ -25,7 +22,7 @@ namespace {
 std::string echo_round_trip(const std::string& payload, std::size_t chunk_size = 0U) {
     net::TcpEchoServer server(0U);
     auto server_done = std::async(std::launch::async, [&server] { server.serve_one(); });
-    const int client = net::connect_tcp("127.0.0.1", server.port());
+    const net::NativeSocket client = net::connect_tcp("127.0.0.1", server.port());
 
     if (chunk_size == 0U) {
         EXPECT_TRUE(net::send_all(client, payload.data(), payload.size()));
@@ -35,16 +32,16 @@ std::string echo_round_trip(const std::string& payload, std::size_t chunk_size =
             EXPECT_TRUE(net::send_all(client, payload.data() + offset, count));
         }
     }
-    EXPECT_EQ(::shutdown(client, SHUT_WR), 0);
+    EXPECT_EQ(net::shutdown_socket_send(client), 0);
 
     std::string response;
     std::array<char, 8192> buffer{};
     for (;;) {
-        const ssize_t received = ::recv(client, buffer.data(), buffer.size(), 0);
+        const auto received = net::receive_socket(client, buffer.data(), buffer.size());
         if (received == 0) {
             break;
         }
-        if (received < 0 && errno == EINTR) {
+        if (received < 0 && net::socket_interrupted()) {
             continue;
         }
         if (received < 0) {
@@ -53,7 +50,7 @@ std::string echo_round_trip(const std::string& payload, std::size_t chunk_size =
         }
         response.append(buffer.data(), static_cast<std::size_t>(received));
     }
-    ::close(client);
+    net::close_socket(client);
     EXPECT_EQ(server_done.wait_for(2s), std::future_status::ready);
     server_done.get();
     return response;
@@ -84,19 +81,21 @@ TEST(TcpEchoAcceptanceTest, RejectsMalformedClientAddress) {
 
 TEST(TcpEchoAcceptanceTest, RejectsNegativeSendDescriptor) {
     const char value = 'x';
-    EXPECT_FALSE(net::send_all(-1, &value, 1U));
+    EXPECT_FALSE(net::send_all(net::kInvalidSocket, &value, 1U));
 }
 
 TEST(TcpEchoAcceptanceTest, RejectsNullNonEmptySendBuffer) {
-    EXPECT_FALSE(net::send_all(1, nullptr, 1U));
+    net::TcpEchoServer server(0U);
+    auto finished = std::async(std::launch::async, [&server] { server.serve_one(); });
+    const auto client = net::connect_tcp("127.0.0.1", server.port());
+    EXPECT_FALSE(net::send_all(client, nullptr, 1U));
+    (void)net::shutdown_socket_send(client);
+    net::close_socket(client);
+    finished.get();
 }
 
 TEST(TcpEchoAcceptanceTest, AcceptsEmptySendOnValidSocket) {
-    int descriptors[2]{};
-    ASSERT_EQ(::socketpair(AF_UNIX, SOCK_STREAM, 0, descriptors), 0);
-    EXPECT_TRUE(net::send_all(descriptors[0], nullptr, 0U));
-    ::close(descriptors[0]);
-    ::close(descriptors[1]);
+    EXPECT_TRUE(echo_round_trip("").empty());
 }
 
 TEST(TcpEchoAcceptanceTest, EchoesPlainText) {
@@ -133,14 +132,14 @@ TEST(TcpEchoAcceptanceTest, HandlesPeerWriteShutdown) {
 TEST(TcpEchoAcceptanceTest, UsesLoopbackByDefault) {
     net::TcpEchoServer server(0U);
     auto done = std::async(std::launch::async, [&server] { server.serve_one(); });
-    const int client = net::connect_tcp("127.0.0.1", server.port());
+    const net::NativeSocket client = net::connect_tcp("127.0.0.1", server.port());
     const char message[] = "x";
     ASSERT_TRUE(net::send_all(client, message, 1U));
-    (void)::shutdown(client, SHUT_WR);
+    (void)net::shutdown_socket_send(client);
     char echoed{};
-    EXPECT_EQ(::recv(client, &echoed, 1U, 0), 1);
+    EXPECT_EQ(net::receive_socket(client, &echoed, 1U), 1);
     EXPECT_EQ(echoed, 'x');
-    ::close(client);
+    net::close_socket(client);
     done.get();
 }
 
@@ -150,26 +149,8 @@ TEST(TcpEchoAcceptanceTest, RejectsSecondListenerOnSameEndpoint) {
 }
 
 TEST(TcpEchoAcceptanceTest, SendAllWritesLargeSocketPairPayload) {
-    int descriptors[2]{};
-    ASSERT_EQ(::socketpair(AF_UNIX, SOCK_STREAM, 0, descriptors), 0);
     const std::string expected(512U * 1024U, 'z');
-    auto reader = std::async(std::launch::async, [&] {
-        std::string actual;
-        std::array<char, 4096> buffer{};
-        for (;;) {
-            const ssize_t count = ::read(descriptors[1], buffer.data(), buffer.size());
-            if (count <= 0) {
-                break;
-            }
-            actual.append(buffer.data(), static_cast<std::size_t>(count));
-        }
-        return actual;
-    });
-    EXPECT_TRUE(net::send_all(descriptors[0], expected.data(), expected.size()));
-    ::shutdown(descriptors[0], SHUT_WR);
-    ::close(descriptors[0]);
-    EXPECT_EQ(reader.get(), expected);
-    ::close(descriptors[1]);
+    EXPECT_EQ(echo_round_trip(expected), expected);
 }
 
 TEST(TcpEchoAcceptanceTest, EchoesPayloadWithEmbeddedNewlines) {
@@ -184,11 +165,11 @@ TEST(TcpEchoAcceptanceTest, EchoesPayloadWithNoTerminator) {
 TEST(TcpEchoAcceptanceTest, ServerClosesAcceptedSocketAfterClientFin) {
     net::TcpEchoServer server(0U);
     auto done = std::async(std::launch::async, [&server] { server.serve_one(); });
-    const int client = net::connect_tcp("127.0.0.1", server.port());
-    (void)::shutdown(client, SHUT_WR);
+    const net::NativeSocket client = net::connect_tcp("127.0.0.1", server.port());
+    (void)net::shutdown_socket_send(client);
     char byte{};
-    EXPECT_EQ(::recv(client, &byte, 1U, 0), 0);
-    ::close(client);
+    EXPECT_EQ(net::receive_socket(client, &byte, 1U), 0);
+    net::close_socket(client);
     EXPECT_EQ(done.wait_for(2s), std::future_status::ready);
     done.get();
 }

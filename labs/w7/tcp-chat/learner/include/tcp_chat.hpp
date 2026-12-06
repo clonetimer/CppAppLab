@@ -1,11 +1,28 @@
 #pragma once
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#else
+#include <sys/types.h>
+#endif
+
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
 
 namespace cppapplab::net {
+
+#ifdef _WIN32
+using NativeSocket = SOCKET;
+inline constexpr NativeSocket kInvalidSocket = INVALID_SOCKET;
+#else
+using NativeSocket = int;
+inline constexpr NativeSocket kInvalidSocket = -1;
+#endif
 
 struct ChatServerConfig {
     std::string bind_address{"127.0.0.1"};

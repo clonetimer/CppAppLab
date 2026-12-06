@@ -1,0 +1,103 @@
+# Windows 原生 25/25 教学覆盖计划 R1
+
+## 目标与冻结基线
+
+目标：让正式目录 `course/tasks.tsv` 中 W1–W9 的 25 个任务，均可在 Windows 10/11 x64 原生运行的 CppAppLab.exe 中学习、编译、检查和记录进度。不得将 WSL2、MSYS POSIX shell 或 Cygwin runtime 作为 Windows 原生执行替代。
+
+冻结：25 个 task ID、前置关系、617 项正式合同、20 项现代 C++ 变体、15 项现代 C++ 工程合同。Windows 移植不得删除/降低 Linux 行为、测试数、超时、并发、资源边界或安全保证。Windows 特有行为用等价合同验证；POSIX 专属概念保留原 Linux 教学并明确映射关系。
+
+## 当前真实进度（2026-12-06，PR #110）
+
+Windows UCRT64 原生参考夹具探针 [run 47664880508](https://github.com/clonetimer/CppAppLab/actions/runs/47664880508) 已完成：**17/25 任务完整通过（471 项合同），另 Router 42/43，合计 513/617 项合同通过**。同时双 Ubuntu W5 回归均通过。该探针验证的是原生参考夹具和固定合同，不等于 EXE 产品覆盖。
+
+### 已完整通过（17/25）
+
+| 课程 | 任务 | 合同 |
+|---|---|---:|
+| W1–W4 | Hello、Calculator、Todo CLI、Task Manager、Quality Gate | 101/101 |
+| W5 | System Lab（CreateProcessW、受限句柄继承、Job Object、超时回收） | 31/31 |
+| W6 | Thread Pool | 34/34 |
+| W7 | TCP Echo（Winsock 2.2、SOCKET RAII、WSAPoll-independent blocking stream API） | 32/32 |
+| W7 | TCP Chat（Winsock、WSAPoll 多连接事件循环、UDP wake socket 停止唤醒） | 37/37 |
+| W8 | HTTP Protocol | 33/33 |
+| W8 | HTTP Parser | 39/39 |
+| W8 | Static Files | 31/31 |
+| W8 | Connection Policy | 14/14 |
+| W9 | Chunked、Request Target、HTTP Hardening、HTTP Fuzzing | 119/119 |
+| **合计** | **17 项** | **471/471** |
+
+W5 的 `[[nodiscard]]` 与 `EXPECT_THROW` 严格编译问题已用显式 `(void)` 修复，没有降低 `-Wall -Wextra -Wpedantic -Werror`。W7 Echo/Chat 保持 Linux POSIX 实现不变，Windows 使用 Winsock；Chat 使用 WSAPoll 和 UDP wake socket，不依赖 epoll/eventfd。
+
+### 尚未通过（8/25）
+
+| 任务 | 现象 | 根因/处理方向 |
+|---|---|---|
+| W8 Router | 42/43；CLI smoke 的 hello route 子进程退出码 1 | 已增强 smoke 失败信息，下一轮收集 stdout/stderr，修复 Windows CLI/资源根路径问题 |
+| W8 HTTP Server | 编译失败 | POSIX socket、epoll/eventfd/timerfd；改为 Winsock + WSAPoll、UDP wake socket、基于 steady_clock 的截止时间 |
+| W8 Keep-Alive | 编译失败 | 共享 HTTP server POSIX 事件循环；随 W8 server 原生后端移植 |
+| W8 Connection Guards | 编译失败 | 共享 HTTP server POSIX 事件循环；保留连接配额、背压和超时合同 |
+| W8 Graceful Shutdown | 编译失败 | 用 UDP wake socket 和原生 socket 关闭流程实现可唤醒优雅停机 |
+| W8 Observability | 编译失败 | 共享 HTTP server 后端；保留原子指标、访问/错误日志和日志 sink 失败合同 |
+| W8 Operational Load | 编译失败 | 共享 HTTP server 后端；保留负载、队列边界和连接行为 |
+| W9 Secure Static Root | 编译失败 | `openat/O_NOFOLLOW/O_DIRECTORY`；采用 Windows 句柄相对打开、reparse-point 检查和最终句柄路径/文件类型校验，保留目录逃逸防护 |
+
+W8 HTTP Server 源码主要依赖 POSIX epoll/eventfd/timerfd 和 socket；不能只通过替换头文件解决。下一阶段将把事件注册/唤醒/定时器改成 Windows 原生 Winsock + WSAPoll + UDP wake socket + steady_clock deadline，并复用已有 parser/router/serializer/thread-pool。W9 静态根目录必须保留防重解析点/符号链接逃逸保证，不以普通 `std::filesystem::canonical` 路径前缀检查冒充安全等价。
+
+## 阶段与门禁
+
+| 阶段 | 范围 | 必须交付 |
+|---|---|---|
+| P0 | 全部25项原生探针 | 每课配置/编译/测试发现/执行日志；真实失败分类 |
+| P1 | W5–W6 | 已通过 W5 31/31、W6 34/34；完成产品 CLI/Web 接入与解压 EXE 验收 |
+| P2 | W7 | 已通过 Echo 32/32、Chat 37/37；完成 CLI/Web 课程解锁、进度记录和实际 EXE 验收 |
+| P3 | W8 | Router 43/43；HTTP Server 34/34；Keep-Alive 8/8；Connection Guards 9/9；Graceful Shutdown 5/5；Observability 8/8；Operational Load 5/5 |
+| P4 | W9 | Static Root 34/34；其他 W9 任务已通过；保留真实路径/重解析点安全合同 |
+| P5 | 产品集成 | 按任务而非周次控制平台可执行性；CLI/Web/工作区/进度/前置解锁一致；解压后 EXE 完成 25/25、617/617 |
+
+## 当前分支变更
+
+PR #110 分支已基于 Linux RC.2 main 安全重放，当前仍为 Draft。包含：
+- W5 Windows CreateProcessW 参考实现、学员 TODO、真实子进程夹具及 CMake 冒烟；
+- W5/W6 双 Ubuntu 回归；
+- W7 TCP Echo 的 Winsock 2.2 原生后端、SOCKET 宽度正确的公共类型、真实 loopback TCP 测试；
+- W7 TCP Chat 的 Winsock/WSAPoll 原生事件循环、UDP wake socket、跨平台客户端测试；
+- W8 Protocol 严格 `nodiscard` 拒绝测试修复；
+- 全25课原生 UCRT64 诊断探针；
+- W8 Router CLI smoke 错误时输出 stdout/stderr 的诊断增强。
+
+## 验收规则
+
+每项新开通任务必须有 Windows 原生 PE、固定合同数全通过、真实学员模板初始状态记录、参考实现修复通过、源码修改导致旧 PASS 失效、前置关系与进度记录、资源/进程退出清理、CLI 和浏览器操作证据。不得通过删除断言、弱化编译告警、跳过测试、mock 网络或改用 WSL2 获得 PASS。
+
+当前 17/25 仅是参考夹具层面的原生通过数；CppAppLab.exe 的 Windows 原生产品可执行门禁仍保持 5/25，直到新增课程完成 CLI/Web/工作区/进度/前置解锁与解压后 EXE 的完整验收。所有阶段在 PR 中完成证据评审后再合并 main；25/25 产品验收后才发布新的 Windows RC。已发布的 Windows RC.1 与 Linux RC.2 均保持不变。
+
+## 2026-12-07 复核：跨平台回归优先
+
+- 冻结 main `3953de823f532b6571280fb6dcc4c54d602f83dc`；PR #110 Draft。复核 head `b74e27c6983efe204af6a3d05b1962a00dc40229`，与 main 无落后提交。
+- [旧 head 探针 47662859887](https://github.com/clonetimer/CppAppLab/actions/runs/47662859887)：W5 31/31，双 Ubuntu W5 回归通过。[当前 head 探针 47665939382](https://github.com/clonetimer/CppAppLab/actions/runs/47665939382)：17/25 完整、513/617（含 Router 42/43），W7 Echo 32/32、Chat 37/37、W8 Protocol 33/33。Windows 探针 ZIP artifact 15995125961，SHA-256 `0b4d4a8f34964cf87a7bda289161b4dfe8fe6a6c108a58c05f15ea82e3fd47c2` 已核对。
+- [主 CI 47665939381](https://github.com/clonetimer/CppAppLab/actions/runs/47665939381) 双 Ubuntu GCC/ASan/UBSan、格式与静态分析失败；Ubuntu 24.04 job 146133793123 中 6/106 集成测试失败。W7 Echo Linux 源码仍用 `listen_fd_`，跨平台 header 改为 `listen_socket_`；HTTP Server 在 `accept_clients/run_loop` 存在平台条件分支重复函数开头、Windows 缺闭合大括号，且 worker completion 将 SOCKET 窄化为 int。
+- [Linux 解压包 47665939372](https://github.com/clonetimer/CppAppLab/actions/runs/47665939372) 双 Ubuntu 在 W7 Echo 0/32 阻断，不能视为通过。已修正上述字段/函数边界及 SOCKET 类型，并给 W8 五个共享服务夹具补 Windows ws2_32 链接。Router smoke 实际输出 HTTP 400、CRCRLF：Windows CRT 文本模式转换 CRLF，已对 learner/reference CLI 设置 stdin/stdout binary 模式，原字节断言不变。
+- W8 Operational Load 还存在 `arpa/inet.h`；W9 Static Root 仍有 `openat/O_NOFOLLOW/O_DIRECTORY` 和 `mkfifo` 编译阻断。后续仍须补原生真实 socket fixtures、学习模板及安全根目录等价负测试。以上修复必须由新 head CI 验证，暂不提升任何覆盖数；产品门禁仍 5/25。Linux RC.2 与 main 不变。
+
+## 2026-12-07 第二次复核：18/25 参考夹具，Linux 恢复
+
+- PR #110 仍为 Draft，head `86ad89e24b6663c4b84672b7fb94c82cfa273871`、base `3953de823f532b6571280fb6dcc4c54d602f83dc`。CI 检出合成 merge SHA `27abb72a9341d1a6ffac3942fcf7833ab30e31aa`，不代表实际合并主干。
+- [原生探针 47667191887](https://github.com/clonetimer/CppAppLab/actions/runs/47667191887)：18/25，514/617，Router 43/43。ZIP artifact 15995525596，实际 SHA-256 `cf6d6290dcfab03170c93959b0ba1d0e5a1ed296a5d962c24dd713e4e13f9a8e`，native25-probe.json 与逐项构建日志一致。W5 两个 Ubuntu job 成功。
+- [主 CI 47667191783](https://github.com/clonetimer/CppAppLab/actions/runs/47667191783) 双 Ubuntu GCC/ASan/UBSan/静态检查均成功；[Linux 解压 CLI 47667191766](https://github.com/clonetimer/CppAppLab/actions/runs/47667191766) Ubuntu 22.04 和 24.04 均为 25/25、617/617；[Windows foundation 47667191869](https://github.com/clonetimer/CppAppLab/actions/runs/47667191869) 成功；[Windows portable 47667191770](https://github.com/clonetimer/CppAppLab/actions/runs/47667191770) 实际解压 HTTP 101/101 和浏览器首课验收成功，产品门禁仍为 5/25。
+- 7 项未通过：W8 Server/Keep-Alive/Guards/Shutdown/Observability 的共享服务核心已编译，但各 acceptance test 的 `arpa/inet.h` 缺失；Operational Load 的 reference `src/http_load_probe.cpp:3` 同样缺失 POSIX 头；W9 Static Root 的 `openat/O_NOFOLLOW/O_DIRECTORY/O_NONBLOCK` 与 fixture `mkfifo` 仍阻断。没有将 diagnostic workflow success 视为课程通过。
+- 本次候选：W8 五个固定 acceptance fixture 使用实际 Winsock loopback 客户端、SOCKET 全宽、4000ms 接收超时、WSAGetLastError、SD_SEND、SO_LINGER；Linux 仍使用原 POSIX socket 调用和原超时。保留全部 TEST 名称及业务断言。旧 worker completion 测试 Windows 分支用实际 socket reservation 代替 /dev/null，仍验证 RST 后替换连接收到正确响应；Windows 的服务端 SOCKET 数值是否恰好复用不由内核保证，须进一步核验 generation-ID 覆盖，不宣称已等价验收。新变更等待 CI，未提升统计。
+
+
+## 2026-12-07 第三次复核：21/25 参考夹具，575/617
+
+- PR #110 Draft；head `9a8deeb27bc12b27165123b5cfd7a1b81e890400`，main/base `3953de823f532b6571280fb6dcc4c54d602f83dc` 与冻结 SHA identical。
+- [探针 47673101420](https://github.com/clonetimer/CppAppLab/actions/runs/47673101420) 实际下载 [artifact 15997782054](https://github.com/clonetimer/CppAppLab/actions/runs/47673101420/artifacts/15997782054)，SHA-256 `509fe8df0e07e3eccb3272c45e98d5707121e398289c2c6aa16a7327cf51a2ae` 与记录相符；JSON source_commit 为合成检出 `0bdb7259e0975e8bd616274b241a76891676be59`。21/25、575/617；Guards 9/9、Shutdown 5/5、Observability 8/8 新通过。
+- [主 CI 47673101465](https://github.com/clonetimer/CppAppLab/actions/runs/47673101465) 双 Ubuntu GCC/ASan/UBSan、格式/clang-tidy 和浏览器成功；[Linux 解压 47673101416](https://github.com/clonetimer/CppAppLab/actions/runs/47673101416) 双平台各 25/25、617/617；[Windows foundation 47673101402](https://github.com/clonetimer/CppAppLab/actions/runs/47673101402) 和 [Windows portable 47673101447](https://github.com/clonetimer/CppAppLab/actions/runs/47673101447) 成功。产品门禁仍为 5/25。
+- Server 32/34：Returns400ForIncompleteRequestAtEof (fixture line 319) 缺 HTTP 400；CompletesRequestWhenPeerHalfClosesWrite (327–328) 缺 HTTP 200、body 为空；Keep-Alive 7/8：HalfClosedClientDrainsCompleteBufferedPipelineThenCloses 抛 "connection closed before a complete HTTP response"。Windows run_loop 无条件 POLLHUP 关闭与半关闭语义冲突。候选修复保留硬错误关闭、EOF pipeline drain 与 close-after-write；快照捕获 generation token 防止 SOCKET 复用时误分派。已知 EOF 且无待发送数据时依靠 worker wake，避免重复 EOF。未改 Linux 实现及断言；待 CI，尚不能计 PASS。Windows socket 数值复用测试等价性仍未证明。
+- Operational Load 0/5：http_load_probe.cpp:3:10 fatal error: arpa/inet.h: No such file or directory。W9 Static Root 0/34：static_file_handler.cpp:139:31 ::openat 未声明；140/144/197 O_CLOEXEC/O_NOFOLLOW/O_DIRECTORY/O_NONBLOCK；fixture 262:17 ::mkfifo 未声明。保持正式合同，后续移植。
+- Windows 仍仅 5/25 产品覆盖；禁止合并、发布或更改 Linux RC.2。
+
+### W8 Operational Load 候选移植（尚未验收）
+
+- Reference load probe 使用 Winsock 2.2 生命周期 RAII、SOCKET 全宽、WSASocketW 非继承句柄、ioctlsocket(FIONBIO)、WSAPoll、SO_ERROR、原生 send/recv 错误码，保持每客户并发/持久连接、原超时、指标汇总及请求失败计数。
+- 原 Linux socket/poll 非阻塞机制保持；Windows fixture 的无监听端口负测试持有独立 Winsock runtime 与真实 loopback socket。CMake 仅 Windows 加 ws2_32；原 5 项测试名称和断言不改，不计入 PASS，需双平台 CI。

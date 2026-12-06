@@ -9,7 +9,13 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#ifdef _WIN32
+#include <io.h>
+#include <fcntl.h>
+#include "w5_test_child.hpp"
+#else
 #include <unistd.h>
+#endif
 #include <vector>
 
 using namespace std::chrono_literals;
@@ -118,66 +124,117 @@ TEST(SystemLabAcceptanceTest, QueueSupportsMultipleProducersAndConsumers) {
 }
 
 TEST(SystemLabAcceptanceTest, ProcessCapturesStandardOutput) {
+#ifdef _WIN32
+    const auto result = run_process(w5_child({"stdout", "hello"}));
+#else
     const auto result = run_process({"/bin/echo", "hello"});
+#endif
     ASSERT_TRUE(result.exited);
     EXPECT_EQ(result.exit_code, 0);
     EXPECT_EQ(result.output, "hello\n");
 }
 
 TEST(SystemLabAcceptanceTest, ProcessCapturesStandardError) {
+#ifdef _WIN32
+    const auto result = run_process(w5_child({"stderr", "problem"}));
+#else
     const auto result = run_process({"/bin/sh", "-c", "echo problem >&2"});
+#endif
     ASSERT_TRUE(result.exited);
     EXPECT_NE(result.output.find("problem"), std::string::npos);
 }
 
 TEST(SystemLabAcceptanceTest, ProcessPreservesExitStatus) {
+#ifdef _WIN32
+    const auto result = run_process(w5_child({"exit", "7"}));
+#else
     const auto result = run_process({"/bin/sh", "-c", "exit 7"});
+#endif
     ASSERT_TRUE(result.exited);
     EXPECT_EQ(result.exit_code, 7);
 }
 
 TEST(SystemLabAcceptanceTest, ProcessUsesArgumentVectorWithoutShellExpansion) {
+#ifdef _WIN32
+    const auto result = run_process(w5_child({"literal", "$HOME"}));
+#else
     const auto result = run_process({"/usr/bin/printf", "%s", "$HOME"});
+#endif
     EXPECT_EQ(result.output, "$HOME");
 }
 
 TEST(SystemLabAcceptanceTest, ProcessRejectsEmptyArgumentList) {
-    EXPECT_THROW(run_process({}), std::invalid_argument);
+    EXPECT_THROW((void)run_process({}), std::invalid_argument);
 }
 
 TEST(SystemLabAcceptanceTest, ProcessRejectsEmptyProgramName) {
-    EXPECT_THROW(run_process({""}), std::invalid_argument);
+    EXPECT_THROW((void)run_process({""}), std::invalid_argument);
 }
 
 TEST(SystemLabAcceptanceTest, ProcessRejectsNonPositiveTimeout) {
-    EXPECT_THROW(run_process({"/bin/true"}, 0ms), std::invalid_argument);
+#ifdef _WIN32
+    EXPECT_THROW((void)run_process(w5_child({"exit", "0"}), 0ms), std::invalid_argument);
+#else
+    EXPECT_THROW((void)run_process({"/bin/true"}, 0ms), std::invalid_argument);
+#endif
 }
 
 TEST(SystemLabAcceptanceTest, ProcessRejectsZeroOutputLimit) {
-    EXPECT_THROW(run_process({"/bin/true"}, 1s, 0U), std::invalid_argument);
+#ifdef _WIN32
+    EXPECT_THROW((void)run_process(w5_child({"exit", "0"}), 1s, 0U), std::invalid_argument);
+#else
+    EXPECT_THROW((void)run_process({"/bin/true"}, 1s, 0U), std::invalid_argument);
+#endif
 }
 
 TEST(SystemLabAcceptanceTest, ProcessBoundsCapturedOutput) {
+#ifdef _WIN32
+    const auto result = run_process(w5_child({"output", "10000"}), 2s, 128U);
+#else
     const auto result = run_process({"/usr/bin/seq", "1", "10000"}, 2s, 128U);
+#endif
     EXPECT_LE(result.output.size(), 128U);
     EXPECT_TRUE(result.exited);
 }
 
 TEST(SystemLabAcceptanceTest, ProcessKillsTimedOutChild) {
+#ifdef _WIN32
+    const auto result = run_process(w5_child({"sleep", "2000"}), 30ms);
+#else
     const auto result = run_process({"/bin/sleep", "2"}, 30ms);
+#endif
+#ifdef _WIN32
+    EXPECT_TRUE(result.timed_out);
+    EXPECT_FALSE(result.exited);
+    EXPECT_FALSE(result.signaled);
+    EXPECT_EQ(result.exit_code, 124);
+#else
     EXPECT_TRUE(result.signaled);
     EXPECT_EQ(result.signal_number, SIGKILL);
+#endif
 }
 
 TEST(SystemLabAcceptanceTest, WriteAllWritesCompleteBuffer) {
     int descriptors[2]{};
+#ifdef _WIN32
+    ASSERT_EQ(_pipe(descriptors, 4096, _O_BINARY), 0);
+#else
     ASSERT_EQ(::pipe(descriptors), 0);
+#endif
     const std::string expected = "complete message";
     ASSERT_TRUE(cppapplab::system_lab::write_all(descriptors[1], expected.data(), expected.size()));
+#ifdef _WIN32
+    _close(descriptors[1]);
+    char buffer[64]{};
+    const int count = _read(descriptors[0], buffer, sizeof(buffer));
+    _close(descriptors[0]);
+    ASSERT_EQ(count, static_cast<int>(expected.size()));
+#else
     ::close(descriptors[1]);
     char buffer[64]{};
     const ssize_t count = ::read(descriptors[0], buffer, sizeof(buffer));
     ::close(descriptors[0]);
     ASSERT_EQ(count, static_cast<ssize_t>(expected.size()));
+#endif
     EXPECT_EQ(std::string(buffer, static_cast<std::size_t>(count)), expected);
 }

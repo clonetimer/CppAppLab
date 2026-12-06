@@ -1,0 +1,73 @@
+name: Windows native 25-task migration probe
+
+on:
+  pull_request:
+    paths:
+      - 'labs/**'
+      - 'course/**'
+      - 'src/**'
+      - 'cmake/**'
+      - 'tests/probe_native25.py'
+      - '.github/workflows/windows-native25-probe.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-reference-probe:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: msys2/setup-msys2@v2
+        id: msys2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-gtest
+      - name: Probe all 25 formal tasks with native UCRT64
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $prefix = Join-Path $env:MSYS2_LOCATION 'ucrt64'
+          $target = (& "$prefix/bin/g++.exe" -dumpmachine).Trim()
+          if ($target -ne 'x86_64-w64-mingw32') { throw "Wrong compiler target: $target" }
+          python tests/probe_native25.py --ucrt64 "$prefix" --out "$env:RUNNER_TEMP/native25"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload actual per-task results and compiler/test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native25-windows-reference-probe
+          path: |
+            ${{ runner.temp }}/native25/native25-probe.json
+            ${{ runner.temp }}/native25/*/*.log
+            ${{ runner.temp }}/native25/*/ctest.xml
+          if-no-files-found: error
+  linux-w5-regression:
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake libgtest-dev
+      - run: python3 tests/probe_native25.py --only w5.system-lab --out "$RUNNER_TEMP/w5-regression"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native25-w5-regression-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/w5-regression/native25-probe.json
+            ${{ runner.temp }}/w5-regression/*/*.log
+            ${{ runner.temp }}/w5-regression/*/ctest.xml

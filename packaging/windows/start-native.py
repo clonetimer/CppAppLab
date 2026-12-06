@@ -37,10 +37,20 @@ def configure(root: Path, web) -> tuple[Path, Path]:
         raise RuntimeError("This package requires 64-bit Windows.")
     binary = root / "bin/cppapplab.exe"
     runtime = root / "runtime/python.exe"
-    prefix = root / "toolchain"
+    external = (root / "EXTERNAL_TOOLCHAIN").is_file()
+    if external:
+        import shutil
+        configured = os.environ.get("CPPAPPLAB_UCRT64_ROOT")
+        compiler = shutil.which("g++.exe") if not configured else None
+        if not configured and not compiler:
+            raise RuntimeError("Install MSYS2 UCRT64 GCC and set CPPAPPLAB_UCRT64_ROOT to its ucrt64 directory.")
+        prefix = Path(configured).resolve(strict=True) if configured else Path(compiler).resolve().parent.parent
+        runtime = Path(sys.executable).resolve(strict=True)
+    else:
+        prefix = root / "toolchain"
     for path in (root, binary, runtime, prefix, root / "course/tasks.tsv"):
         web._validate_native_path_chain(path)
-    if not os.path.samefile(sys.executable, runtime):
+    if not external and not os.path.samefile(sys.executable, runtime):
         raise RuntimeError("Launch with the bundled runtime/python.exe.")
     for name in ("g++.exe", "gcc.exe", "cmake.exe", "ctest.exe", "ninja.exe", "gdb.exe"):
         if not (prefix / "bin" / name).is_file():
@@ -180,6 +190,10 @@ def main() -> int:
         if args.cli is not None:
             return subprocess.call([str(binary), *args.cli], cwd=root)
         print("CppAppLab Windows 原生候选包", flush=True)
+        if (root / "EXTERNAL_TOOLCHAIN").is_file():
+            verify_tools(binary, prefix)
+            if args.verify_tools:
+                return 0
         if not symlink_capability():
             print("注意：当前账户不能创建真实文件符号链接。W1 可用；"
                   "W2–W4 完整验收需要 Windows 开发者模式或相应权限。"

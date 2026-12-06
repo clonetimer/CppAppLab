@@ -74,7 +74,22 @@ int launch(int argc, wchar_t* argv[]) {
         return fail(L"Cannot locate application directory.");
     }
     const std::wstring root = module.substr(0, separator + 1);
-    const std::wstring python = root + L"runtime\\python.exe";
+    std::wstring python = root + L"runtime\\python.exe";
+    if (regular_file(root + L"EXTERNAL_TOOLCHAIN")) {
+        // Explicit absolute interpreter path avoids current-directory executable lookup.
+        std::wstring configured(32768, L'\0');
+        const DWORD count = GetEnvironmentVariableW(L"CPPAPPLAB_PYTHON", configured.data(),
+                                                   static_cast<DWORD>(configured.size()));
+        if (count == 0 || count >= configured.size()) {
+            return fail(L"Install Python and set CPPAPPLAB_PYTHON to its full python.exe path.");
+        }
+        configured.resize(count);
+        if (configured.size() < 3 || configured[1] != L':' ||
+            (configured[2] != L'\\' && configured[2] != L'/')) {
+            return fail(L"CPPAPPLAB_PYTHON must be an absolute local path.");
+        }
+        python = configured;
+    }
     const std::wstring script = root + L"start-native.py";
     if (!regular_file(python) || !regular_file(script) ||
         !regular_file(root + L"bin\\cppapplab.exe")) {

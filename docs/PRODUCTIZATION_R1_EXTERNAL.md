@@ -1,0 +1,9 @@
+# R1 external-toolchain release track
+
+Owner approved dual delivery: prioritize a lean native EXE package, retain the full portable candidate without public redistribution until its review is complete.
+
+Baseline de704809385d4984debf4cc28332f95f28e951ce: all three main workflows passed. MIT covers project-owned code only.
+
+Lean package must contain the native launcher, engine, existing course and web assets, MIT notice and applicable linked-runtime notices. Do not include the MSYS2 toolchain or Python distribution. Require installed Python and UCRT64 tools; use explicit CPPAPPLAB_PYTHON and CPPAPPLAB_UCRT64_ROOT, validate real compile/link/run and dependency versions. Preserve full candidate behavior and existing learning contracts.
+
+Pending: external CLI wrapper, package builder and exact allowlist, linked runtime and embedded third-party asset license review (static GCC runtime is not automatically exempt), dependency diagnostics including GoogleTest, actual relocated EXE browser and course regression, full candidate regression, immutable release pipeline and asset checks. No public release before these gates. This initial implementation is not a tested lean package.

@@ -2,17 +2,21 @@
 
 #include <gtest/gtest.h>
 
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
 #include <arpa/inet.h>
+#include <cerrno>
+#endif
 #include <chrono>
 #include <cstdint>
 #include <future>
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <sys/socket.h>
 #include <thread>
 #include <utility>
-#include <unistd.h>
 
 using namespace std::chrono_literals;
 

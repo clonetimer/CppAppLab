@@ -2,7 +2,13 @@
 
 #include <gtest/gtest.h>
 
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
 #include <arpa/inet.h>
+#include <cerrno>
+#endif
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
@@ -10,9 +16,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <sys/socket.h>
 #include <thread>
-#include <unistd.h>
 #include <utility>
 
 using namespace std::chrono_literals;
@@ -68,31 +72,52 @@ class RunningServer {
 class Client {
    public:
     explicit Client(std::uint16_t port) {
-        fd_ = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
-        if (fd_ < 0) {
-            throw std::runtime_error("client socket failed");
+#ifdef _WIN32
+        fd_ = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        if (fd_ == INVALID_SOCKET) throw std::runtime_error("client socket failed");
+        const DWORD timeout = 2000;
+        if (::setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO,
+                         reinterpret_cast<const char*>(&timeout), sizeof(timeout)) == SOCKET_ERROR) {
+            (void)::closesocket(fd_);
+            fd_ = INVALID_SOCKET;
+            throw std::runtime_error("setsockopt timeout failed");
         }
+#else
+        fd_ = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        if (fd_ < 0) throw std::runtime_error("client socket failed");
         timeval timeout{};
         timeout.tv_sec = 2;
         if (::setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0) {
-            ::close(fd_);
+            (void)::close(fd_);
             fd_ = -1;
             throw std::runtime_error("setsockopt timeout failed");
         }
+#endif
         sockaddr_in address{};
         address.sin_family = AF_INET;
-        address.sin_port = htons(port);
+        address.sin_port = ::htons(port);
+#ifdef _WIN32
+        if (::InetPtonA(AF_INET, "127.0.0.1", &address.sin_addr) != 1 ||
+            ::connect(fd_, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == SOCKET_ERROR) {
+            (void)::closesocket(fd_);
+            fd_ = INVALID_SOCKET;
+            throw std::runtime_error("client connect failed");
+        }
+#else
         (void)::inet_pton(AF_INET, "127.0.0.1", &address.sin_addr);
         if (::connect(fd_, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) < 0) {
-            ::close(fd_);
+            (void)::close(fd_);
             fd_ = -1;
             throw std::runtime_error("client connect failed");
         }
+#endif
     }
     ~Client() {
-        if (fd_ >= 0) {
-            ::close(fd_);
-        }
+#ifdef _WIN32
+        if (fd_ != INVALID_SOCKET) (void)::closesocket(fd_);
+#else
+        if (fd_ >= 0) (void)::close(fd_);
+#endif
     }
     Client(const Client&) = delete;
     Client& operator=(const Client&) = delete;
@@ -100,15 +125,23 @@ class Client {
     [[nodiscard]] bool send_text(const std::string& text) const {
         std::size_t offset = 0U;
         while (offset < text.size()) {
-            const ssize_t sent =
-                ::send(fd_, text.data() + offset, text.size() - offset, MSG_NOSIGNAL);
-            if (sent > 0) {
-                offset += static_cast<std::size_t>(sent);
-            } else if (sent < 0 && errno == EINTR) {
-                continue;
-            } else {
+#ifdef _WIN32
+            const auto remaining = text.size() - offset;
+            const int amount = remaining > static_cast<std::size_t>(INT_MAX) ? INT_MAX : static_cast<int>(remaining);
+            const int sent = ::send(fd_, text.data() + offset, amount, 0);
+            if (sent == SOCKET_ERROR) {
+                if (::WSAGetLastError() == WSAEINTR) continue;
                 return false;
             }
+#else
+            const auto sent = ::send(fd_, text.data() + offset, text.size() - offset, MSG_NOSIGNAL);
+            if (sent < 0) {
+                if (errno == EINTR) continue;
+                return false;
+            }
+#endif
+            if (sent <= 0) return false;
+            offset += static_cast<std::size_t>(sent);
         }
         return true;
     }
@@ -121,28 +154,38 @@ class Client {
                 return line;
             }
             char chunk[1024];
-            const ssize_t received = ::recv(fd_, chunk, sizeof(chunk), 0);
-            if (received == 0) {
+#ifdef _WIN32
+            const int received = ::recv(fd_, chunk, static_cast<int>(sizeof(chunk)), 0);
+            if (received == SOCKET_ERROR) {
+                if (::WSAGetLastError() == WSAEINTR) continue;
                 return std::nullopt;
             }
+#else
+            const auto received = ::recv(fd_, chunk, sizeof(chunk), 0);
             if (received < 0) {
-                if (errno == EINTR) {
-                    continue;
-                }
+                if (errno == EINTR) continue;
                 return std::nullopt;
             }
+#endif
+            if (received == 0) return std::nullopt;
             buffered_.append(chunk, static_cast<std::size_t>(received));
         }
     }
     [[nodiscard]] std::optional<std::string> try_read_line() {
+#ifdef _WIN32
+        const DWORD timeout = 150;
+        (void)::setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO,
+                           reinterpret_cast<const char*>(&timeout), sizeof(timeout));
+#else
         timeval timeout{};
         timeout.tv_usec = 150000;
         (void)::setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+#endif
         return read_line();
     }
 
    private:
-    int fd_{-1};
+    net::NativeSocket fd_{net::kInvalidSocket};
     std::string buffered_;
 };
 

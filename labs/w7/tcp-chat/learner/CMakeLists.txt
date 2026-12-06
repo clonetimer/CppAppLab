@@ -17,6 +17,9 @@ target_compile_options(tcp_chat_options INTERFACE -Wall -Wextra -Wpedantic -Wsha
 add_library(tcp_chat_core src/tcp_chat.cpp)
 target_include_directories(tcp_chat_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(tcp_chat_core PUBLIC tcp_chat_options Threads::Threads)
+if(WIN32)
+    target_link_libraries(tcp_chat_core PUBLIC ws2_32)
+endif()
 
 add_executable(tcp-chat src/main.cpp)
 target_link_libraries(tcp-chat PRIVATE tcp_chat_core)

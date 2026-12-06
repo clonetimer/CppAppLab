@@ -48,7 +48,12 @@ constexpr std::size_t kMaxProgramOutput = 16U * 1024U;
 
 bool task_executable_here(const Task& task) {
 #ifdef _WIN32
-    return task.week <= 4U;
+    // Explicit diagnostic opt-in for the unaccepted W5 candidate. The normal
+    // product gate stays at five courses until extracted-package acceptance.
+    const char* candidate = std::getenv("CPPAPPLAB_NATIVE_R1_W5_CANDIDATE");
+    return task.week <= 4U ||
+           (task.id == "w5.system-lab" && candidate != nullptr &&
+            std::string_view(candidate) == "1");
 #else
     (void)task;
     return true;

@@ -228,7 +228,7 @@ def verify(archive: Path, external_prefix: Path | None = None,
                 assert response.status == status, (path, response.status, raw[:4000])
                 return json.loads(raw) if response.headers.get_content_type() == "application/json" else raw
 
-        def start(log):
+        def start(log, expected_native_count=5):
             nonlocal url
             with socket.socket() as reservation:
                 reservation.bind(("127.0.0.1", 0))
@@ -245,7 +245,7 @@ def verify(archive: Path, external_prefix: Path | None = None,
                         health = request("/api/v1/health")
                         if health["status"] == "ok":
                             assert health["execution_environment"] == "native-windows"
-                            assert health["native_course_count"] == 5 and health["task_count"] == 25
+                            assert health["native_course_count"] == expected_native_count and health["task_count"] == 25
                             return process, port
                     except OSError:
                         pass
@@ -494,6 +494,85 @@ def verify(archive: Path, external_prefix: Path | None = None,
                     print("[PASS] Actual native HTTP source export fixture SHA-256: " + hashlib.sha256(data).hexdigest())
                 print(f"[PASS] {profile} ZIP native HTTP: 101/101 formal contracts, selected "
                       "compiler and GTest paths, native EXE and batch launch, owned shutdown, restart/resume/stale, port conflict.")
+
+                # R1 diagnostic only: keep the default five-course assertions and
+                # source exchange unchanged. Enable W5 in a separate process
+                # session, using the exact extracted package, never repo binaries.
+                if os.environ.get("CPPAPPLAB_CI_NATIVE_R1_W5") == "1":
+                    hello = "/api/v1/workspaces/w1.hello-world"
+                    request(hello + "/files/src/main.cpp", "PUT",
+                            {"content": '#include <iostream>\nint main(){std::cout<<"Hello, CppAppLab!\\n";}\n'})
+                    assert request(hello + "/check", "POST", {})["passed"]
+                    stop(proc)
+                    proc = None
+                    env["CPPAPPLAB_NATIVE_R1_W5_CANDIDATE"] = "1"
+                    proc, _ = start(log, expected_native_count=6)
+                    token = request("/api/v1/session")["csrf_token"]
+                    task_id = "w5.system-lab"
+                    assert states()[task_id] == "AVAILABLE", states()
+                    assert states()["w6.thread-pool"] == "LINUX/WSL2 REQUIRED"
+                    opened = request(f"/api/v1/tasks/{task_id}/start", "POST", {})
+                    assert opened["workspace_ready"] and not opened["resumed"], opened
+                    workspace = home / "cppapplab-work" / task_id
+                    assert (workspace / ".cppapplab-workspace").is_file()
+                    endpoint = f"/api/v1/workspaces/{task_id}"
+
+                    def w5_cli(*arguments):
+                        result = subprocess.run(
+                            [str(python), str(package / "start-native.py"), "--cli", *arguments],
+                            env=env, cwd=base, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            timeout=300, encoding="utf-8", errors="replace")
+                        print(result.stdout, flush=True)
+                        return result
+
+                    def w5_log():
+                        return (workspace / ".cppapplab/last-check.log").read_text(
+                            encoding="utf-8", errors="replace")
+
+                    red = w5_cli("check", str(workspace))
+                    assert red.returncode == 1 and "Result: FAIL" in red.stdout and "Acceptance: 0/31" in red.stdout, red.stdout
+                    assert "TODO(W5-TEST-" in w5_log(), w5_log()
+                    assert states()[task_id] == "NEEDS WORK", states()
+                    detail = request(f"/api/v1/tasks/{task_id}")
+                    reference = package / "labs/w5/system-lab/reference"
+                    fixture = package / "course/fixtures/w5/system-lab"
+                    for relative in detail["source_files"]:
+                        if relative.startswith("include/"):
+                            source = fixture / relative
+                        elif relative.startswith("tests/"):
+                            source = reference / "src" / Path(relative).name
+                        else:
+                            source = reference / relative
+                        saved = request(endpoint + "/files/" + relative, "PUT",
+                                        {"content": source.read_text(encoding="utf-8")})
+                        assert saved["saved"], saved
+                    result = request(endpoint + "/check", "POST", {})
+                    assert result["passed"] and "Acceptance: 31/31" in result["summary"], (result, w5_log())
+                    assert states()[task_id] == "PASSED", states()
+                    assert (workspace / ".cppapplab/evidence.txt").is_file()
+                    checked = w5_cli("check", str(workspace))
+                    assert checked.returncode == 0 and "Acceptance: 31/31" in checked.stdout, (checked.stdout, w5_log())
+                    stop(proc)
+                    proc = None
+                    proc, _ = start(log, expected_native_count=6)
+                    token = request("/api/v1/session")["csrf_token"]
+                    assert states()[task_id] == "PASSED", states()
+                    assert request(f"/api/v1/tasks/{task_id}/start", "POST", {})["resumed"]
+                    relative = "src/process_runner.cpp"
+                    original = (reference / relative).read_text(encoding="utf-8")
+                    request(endpoint + "/files/" + relative, "PUT",
+                            {"content": original + "\n// R1 stale acceptance probe\n"})
+                    assert states()[task_id] == "STALE", states()
+                    result = request(endpoint + "/check", "POST", {})
+                    assert result["passed"] and "Acceptance: 31/31" in result["summary"], (result, w5_log())
+                    stop(proc)
+                    proc = None
+                    del env["CPPAPPLAB_NATIVE_R1_W5_CANDIDATE"]
+                    proc, _ = start(log)
+                    token = request("/api/v1/session")["csrf_token"]
+                    assert states()[task_id] == "LINUX/WSL2 REQUIRED", states()
+                    print("[PASS] R1 opt-in W5 extracted EXE/Web/CLI candidate: 31/31; starter FAIL, restart/resume/stale, default gate restored.", flush=True)
+
             except BaseException:
                 log.flush()
                 print(log_path.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)

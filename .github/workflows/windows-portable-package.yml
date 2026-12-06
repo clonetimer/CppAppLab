@@ -109,6 +109,7 @@ jobs:
         shell: pwsh
         env:
           CPPAPPLAB_CI_EXCHANGE_OUTPUT: ${{ runner.temp }}/cppapplab-ci-source-exchange
+          CPPAPPLAB_CI_NATIVE_R1_W5: ${{ github.event.pull_request.number == 110 && '1' || '0' }}
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'cppapplab-native-package'
           $archives = @(Get-ChildItem -LiteralPath $out -Filter '*.zip' -File)

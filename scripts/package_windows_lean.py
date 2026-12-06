@@ -83,8 +83,8 @@ def package(root: Path, full: Path, prefix: Path, out: Path) -> Path:
             full_candidate_sha256=expected_sha,
             limits=original["limits"] + [
                 "External Python and UCRT64 required; no compiler or Python distribution included.",
-                "Owner confirmed AI-generated source provenance is recorded; final source/asset review remains required.",
-                "GCC/MinGW static-runtime notices are included; final component-scope review remains required.",
+                "Owner-confirmed AI-generated W1-W8 course provenance and content scan recorded; no embedded media assets or long verbatim quotation blocks were identified. This is an engineering review, not a legal opinion.",
+                "GCC/MinGW runtime import scope was inspected and six hash-pinned notices are included; the engine runtime DLLs are external UCRT64 dependencies and are not redistributed.",
             ],
         )
         dest = out / f"CppAppLab-Windows-x64-v{manifest['version']}-{commit[:12]}-lean-candidate.zip"
@@ -196,7 +196,7 @@ def package(root: Path, full: Path, prefix: Path, out: Path) -> Path:
             archive.bytes("third_party_licenses/README.md", (
                 (root / "third_party_licenses/README.md").read_bytes()))
             archive.bytes("provenance/linked-runtime-review.json", (
-                json.dumps({"status": "NOTICE_FILES_INCLUDED_REVIEW_REQUIRED",
+                json.dumps({"status": "TECHNICAL_SCOPE_REVIEWED_NOTICES_INCLUDED",
                             "source_commit": commit, "imports": imports,
                             "runtime_notice_files": runtime_notice_records,
                             "runtime_components": {
@@ -207,8 +207,9 @@ def package(root: Path, full: Path, prefix: Path, out: Path) -> Path:
                                 "headers": "14.0.0.r598.ge3d18511f-1",
                                 "winpthreads": "14.0.0.r598.ge3d18511f-1",
                             },
-                            "static_runtime_review": "NOTICES_INCLUDED_PENDING_FINAL_SCOPE_REVIEW",
-                            "third_party_source_asset_review": "OWNER_AI_GENERATED_PROVENANCE_RECORDED_PENDING_FINAL_REVIEW",
+                            "static_runtime_review": "PE_IMPORT_SCOPE_REVIEWED_REQUIRED_NOTICES_INCLUDED",
+                            "third_party_source_asset_review": "OWNER_CONFIRMED_AI_GENERATED_CONTENT_SCANNED_NO_EMBEDDED_MEDIA_OR_LONG_VERBATIM_QUOTES",
+                            "review_scope": "Engineering content and PE dependency review; not legal advice or a legal opinion.",
                             "course_content_provenance_sha256": course_provenance_sha256},
                            indent=2) + "\n").encode("utf-8"))
             manifest["course_content_provenance_sha256"] = course_provenance_sha256

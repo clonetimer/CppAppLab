@@ -1,26 +1,37 @@
-# R1 external-toolchain release track
+# CppAppLab 产品化工程计划 R1 — 精简版
 
-Owner approved dual delivery: prioritize a lean native EXE package, retain the full portable candidate without public redistribution until its review is complete.
+## 交付策略
 
-Baseline de704809385d4984debf4cc28332f95f28e951ce: all three main workflows passed. MIT covers project-owned code only.
+采用双版本交付：优先发布 Windows x64 精简版（原生 EXE + 外部 Python/UCRT64 工具链），完整免安装版保留为独立候选，不把完整工具链混入精简版。
 
-Lean package must contain the native launcher, engine, existing course and web assets, MIT notice and applicable linked-runtime notices. Do not include the MSYS2 toolchain or Python distribution. Require installed Python and UCRT64 tools; use explicit CPPAPPLAB_PYTHON and CPPAPPLAB_UCRT64_ROOT, validate real compile/link/run and dependency versions. Preserve full candidate behavior and existing learning contracts.
+## 最终工程验收
 
-Pending: external CLI wrapper, package builder and exact allowlist, linked runtime and embedded third-party asset license review (static GCC runtime is not automatically exempt), dependency diagnostics including GoogleTest, actual relocated EXE browser and course regression, full candidate regression, immutable release pipeline and asset checks. No public release before these gates. This initial implementation is not a tested lean package.
+PR #106 冻结 head `6d8a29cf7566eeef44fa25add5ebd5dd5afeb79d` 的 Windows portable、Windows native foundation、primary CppAppLab CI 全部通过。实际下载并检查精简 ZIP：477 个 payload 文件及 manifest 全部哈希一致，ZIP CRC 通过；仅包含根 EXE 与教学引擎两个 PE，无随包 DLL、Python runtime 或 UCRT64 工具链目录。
 
-## Implementation increment
+解压后 EXE 教学验收：
+- 五门原生 Windows 课程 101/101；
+- C++20/23 知识实验 20/20；
+- 两个现代 C++ 项目 15/15；
+- Native HTTP 合同 101/101；
+- 真实 Chromium 编辑、保存、构建、运行、检查及下一课解锁；
+- Ubuntu 22.04/24.04 源码交换均通过。
 
-The external profile requires explicit absolute Python and UCRT64 paths, Python >=3.12 and GCC 16.2.0, isolates Python startup with -I, checks GTest, uses the same sysroot and engine, and labels external compiler evidence separately from bundled evidence. Other installed versions are not claimed compatible. The lean archive and extracted acceptance must pass independently; linked runtime review remains pending.
+完整证据见 [LEAN_REVIEW_R1.md](LEAN_REVIEW_R1.md)。
 
+## 依赖与版权声明
 
+- 项目自有代码和文档采用仓库 MIT LICENSE。
+- 《快速C++》来源文件由项目所有者确认系其委托 AI 生成；两份 Library 副本字节一致，原文件不随包分发。课程内容扫描未发现嵌入图片/视频或长篇逐字引用段落；详细范围见 [COURSE_CONTENT_PROVENANCE.md](COURSE_CONTENT_PROVENANCE.md)。
+- 精简包包含六组 hash-pinned GCC Runtime Exception/GPL、MinGW-w64 CRT/runtime/header 和 winpthreads notice。根启动器静态链接 GCC runtime；教学引擎依赖的 `libgcc_s_seh-1.dll` 与 `libstdc++-6.dll` 由用户安装的外部 UCRT64 提供，不在精简包内。
+- 依赖 PE 导入、运行时声明及文件哈希已核验。以上是工程依赖/来源审查，不构成法律意见。
 
-## Current lean acceptance and publication gate
+## 用户安装要求
 
-The actual external-toolchain ZIP and extracted root EXE teaching acceptance passed on 2026-12-06. See [LEAN_REVIEW_R1.md](LEAN_REVIEW_R1.md) for the artifact-bound inventory, PE imports, source-material rights finding, runtime notice requirements and exact remaining publication gates. PR #106 remains draft; main is unchanged. Do not merge or publish until the source-material rights and linked-runtime notices are resolved and the final candidate is rebuilt.
+64 位 Python 3.12+、MSYS2 UCRT64，以及冻结验收版本的 GCC 16.2.0、CMake、Ninja、GDB、GoogleTest。设置 `CPPAPPLAB_PYTHON` 和 `CPPAPPLAB_UCRT64_ROOT` 为绝对路径，先运行 `CppAppLab.exe --verify-tools`，再双击启动。
 
+## 发布顺序
 
-## Owner source confirmation and runtime notice completion
-
-On 2026-12-06 the owner confirmed the W1-W8 source `快速C++.md` was AI-generated at the owner's request. The source file and its byte-identical duplicate have the same SHA-256 and are not included in the lean package. Exact provenance is recorded in `docs/COURSE_CONTENT_PROVENANCE.md`.
-
-The lean packager now includes hash-pinned GCC Runtime Library Exception/GPL, MinGW-w64 runtime/CRT/header, and winpthreads notice texts copied from the exact frozen full candidate. The teaching engine's dynamic `libgcc_s_seh-1.dll` and `libstdc++-6.dll` remain external user-installed UCRT64 dependencies; the root launcher statically links its GCC runtime. Notice inclusion does not replace final human review of the precise link scope or the AI-generated lesson content.
+1. 将已通过验收的 PR #106 标记 Ready 并合并 main。
+2. 在合并后的 main 提交上重新运行全部 push CI 和精简包构建。
+3. 从 main 构建不可变 `v0.1.0-rc.1` prerelease，核对 ZIP、manifest、SHA-256、版权声明和证据资产。
+4. 用户 Windows 10/11 真机与真人学习评估另行完成；RC 不标记为 Stable。

@@ -59,8 +59,9 @@ def verify_extract(archive: Path, destination: Path, *, external: bool = False) 
                 assert manifest["files"][name] == {"sha256": h.hexdigest(), "bytes": count}, name
     if external:
         runtime_review = json.loads((destination / "provenance/linked-runtime-review.json").read_text(encoding="utf-8"))
-        assert runtime_review["status"] == "NOTICE_FILES_INCLUDED_REVIEW_REQUIRED"
-        assert runtime_review["static_runtime_review"] == "NOTICES_INCLUDED_PENDING_FINAL_SCOPE_REVIEW"
+        assert runtime_review["status"] == "TECHNICAL_SCOPE_REVIEWED_NOTICES_INCLUDED"
+        assert runtime_review["static_runtime_review"] == "PE_IMPORT_SCOPE_REVIEWED_REQUIRED_NOTICES_INCLUDED"
+        assert "not legal advice" in runtime_review["review_scope"].lower()
         for name, record in runtime_review["runtime_notice_files"].items():
             assert name in manifest["files"]
             data = (destination / name).read_bytes()

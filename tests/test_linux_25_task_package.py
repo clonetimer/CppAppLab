@@ -134,8 +134,8 @@ def main() -> int:
                 raise AssertionError(f"{task_id}: failed to create real learner workspace")
             starter = run([str(launcher), "check", str(workspace)], package, env,
                           task_log / "starter-check.log", 300)
-            starter_match = re.search(r"Result:\\s*(PASS|FAIL)", starter.stdout)
-            starter_count = re.search(r"Acceptance:\\s*(\\d+)\\s*/\\s*(\\d+)", starter.stdout)
+            starter_match = re.search(r"Result:\s*(PASS|FAIL)", starter.stdout)
+            starter_count = re.search(r"Acceptance:\s*(\d+)\s*/\s*(\d+)", starter.stdout)
             if starter.returncode not in (0, 1) or starter_match is None or starter_count is None:
                 raise AssertionError(f"{task_id}: starter check did not return a formal PASS/FAIL result; inspect {task_log}/starter-check.log")
             starter_total = int(starter_count.group(2))

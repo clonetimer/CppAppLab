@@ -10,4 +10,4 @@
 4. 双击 CppAppLab.exe，保持窗口打开。关闭窗口前保存代码。也可用 Start-CppAppLab.cmd；cppapplab.cmd --version 检查 CLI。
 5. W1–W4 为五门原生课程，W2–W4 需真实符号链接权限。W5–W9 的 20 门课程仍需 Linux/WSL2。软件不会安装依赖、改变系统设置或自动授予权限。
 
-这是 CI 工程候选，不是公开 Release。项目 MIT 许可证不覆盖第三方材料；静态链接的 GCC/MinGW 运行时及随包课程、网页素材仍需许可审查。实际普通用户 Windows 10/11 复验待完成。
+这是 CI 工程候选，不是公开 Release。项目 MIT 许可证不覆盖第三方材料。根启动器采用静态链接，必须核查并随包提供适用的 MinGW-w64/GCC runtime notices；教学引擎使用外部 UCRT64 提供的 libgcc_s_seh-1.dll 和 libstdc++-6.dll（不随包分发）。W1–W8 课程依据用户上传的《快速C++》，其改编及公开再分发权利尚待确认。未完成上述审查前不得公开发布。普通用户 Windows 10/11 复验仍待完成。

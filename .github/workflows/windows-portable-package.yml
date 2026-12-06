@@ -5,6 +5,10 @@ on:
     paths:
       - 'packaging/windows/**'
       - 'scripts/package_windows_native.py'
+      - 'scripts/package_windows_lean.py'
+      - 'scripts/prepare_lean_release.py'
+      - '.github/workflows/publish-lean-prerelease.yml'
+      - 'tests/test_native_web_workbench_browser.cjs'
       - 'scripts/verify_windows_toolchain_lock.py'
       - 'scripts/replay_windows_toolchain_lock.py'
       - 'scripts/audit_windows_redistribution.py'
@@ -36,7 +40,7 @@ jobs:
   windows-portable:
     name: Relocated Windows native learner ZIP (CI candidate)
     runs-on: windows-2025
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - name: Prepare MSYS2 base and trusted keyring only (no native packages)
@@ -138,6 +142,72 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Build allowlisted external-toolchain ZIP from the verified full candidate
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $full = Join-Path $env:RUNNER_TEMP 'cppapplab-native-package'
+          $lean = Join-Path $env:RUNNER_TEMP 'cppapplab-lean-package'
+          $archives = @(Get-ChildItem -LiteralPath $full -Filter '*.zip' -File)
+          if ($archives.Count -ne 1) { throw 'Expected one full candidate ZIP.' }
+          python scripts/package_windows_lean.py --root . --full $archives[0].FullName --prefix (Join-Path $env:MSYS2_LOCATION 'ucrt64') --output $lean
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify actual extracted lean EXE and all native teaching contracts
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $lean = Join-Path $env:RUNNER_TEMP 'cppapplab-lean-package'
+          $archives = @(Get-ChildItem -LiteralPath $lean -Filter '*.zip' -File)
+          if ($archives.Count -ne 1) { throw 'Expected one lean candidate ZIP.' }
+          $python = (Get-Command python.exe).Source
+          python -u tests/test_windows_native_package.py $archives[0].FullName --external-prefix (Join-Path $env:MSYS2_LOCATION 'ucrt64') --external-python $python 2>&1 | Tee-Object -FilePath (Join-Path $lean 'teaching-acceptance.txt')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install pinned Chromium runner for extracted EXE browser acceptance
+        shell: pwsh
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx playwright install chromium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Actual lean EXE browser edit save build run check and next-course unlock
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $lean = Join-Path $env:RUNNER_TEMP 'cppapplab-lean-package'
+          $archives = @(Get-ChildItem -LiteralPath $lean -Filter '*.zip' -File)
+          if ($archives.Count -ne 1) { throw 'Expected one lean candidate ZIP.' }
+          $dest = Join-Path $env:RUNNER_TEMP 'Relocated lean browser package'
+          python -c "import sys; from pathlib import Path; sys.path.insert(0,'tests'); from test_windows_native_package import verify_extract; verify_extract(Path(sys.argv[1]),Path(sys.argv[2]),external=True)" $archives[0].FullName $dest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:CPPAPPLAB_TEST_LAUNCHER = Join-Path $dest 'CppAppLab.exe'
+          $env:CPPAPPLAB_TEST_BINARY = Join-Path $dest 'bin/cppapplab.exe'
+          $env:CPPAPPLAB_PYTHON = (Get-Command python.exe).Source
+          $env:CPPAPPLAB_UCRT64_ROOT = Join-Path $env:MSYS2_LOCATION 'ucrt64'
+          $env:CPPAPPLAB_BROWSER_ARTIFACT_DIR = Join-Path $lean 'browser'
+          node tests/test_native_web_workbench_browser.cjs 2>&1 | Tee-Object -FilePath (Join-Path $lean 'browser-acceptance.txt')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload verified lean CI candidate (not public release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: cppapplab-windows-x64-lean-candidate-${{ github.sha }}
+          path: ${{ runner.temp }}/cppapplab-lean-package/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload lean diagnostics if acceptance fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cppapplab-windows-lean-diagnostics-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/cppapplab-lean-package/*.txt
+            ${{ runner.temp }}/cppapplab-lean-package/browser/*.png
+            ${{ runner.temp }}/cppapplab-lean-package/package-summary.json
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Collect exact-version source and license evidence (not release approval)
         shell: pwsh
         env:
@@ -154,6 +224,23 @@ jobs:
         with:
           name: cppapplab-windows-redistribution-evidence-${{ github.sha }}
           path: ${{ runner.temp }}/cppapplab-native-package/redistribution-evidence.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Prepare and verify immutable prerelease assets (dry run; not published)
+        shell: pwsh
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'cppapplab-release-dry-run'
+          python scripts/prepare_lean_release.py --candidate-dir (Join-Path $env:RUNNER_TEMP 'cppapplab-lean-package') --repo-root . --aux-evidence-dir (Join-Path $env:RUNNER_TEMP 'cppapplab-native-package') --source-exchange-dir (Join-Path $env:RUNNER_TEMP 'cppapplab-ci-source-exchange') --source-commit $env:SOURCE_SHA --tag v0.1.0-rc.1 --run-id $env:RUN_ID --run-url $env:RUN_URL --output-dir $out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload verified release dry-run assets (not public)
+        uses: actions/upload-artifact@v4
+        with:
+          name: cppapplab-release-dry-run-${{ github.sha }}
+          path: ${{ runner.temp }}/cppapplab-release-dry-run/
           if-no-files-found: error
           retention-days: 30
 

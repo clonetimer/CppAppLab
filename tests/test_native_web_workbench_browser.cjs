@@ -12,6 +12,7 @@ const { chromium } = require("playwright");
 const ROOT = path.resolve(__dirname, "..");
 const BINARY = process.env.CPPAPPLAB_TEST_BINARY;
 const PYTHON = process.env.CPPAPPLAB_TEST_PYTHON || "python.exe";
+const LAUNCHER = process.env.CPPAPPLAB_TEST_LAUNCHER;
 const ARTIFACTS = process.env.CPPAPPLAB_BROWSER_ARTIFACT_DIR;
 const HELLO = '#include <iostream>\nint main(){std::cout<<"Hello, CppAppLab!\\n";}\n';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -46,13 +47,23 @@ async function main() {
   fs.mkdirSync(home);
   const port = await freePort();
   const url = "http://127.0.0.1:" + port;
-  const child = spawn(PYTHON, [
-    path.join(ROOT, "web", "server", "cppapplab_web.py"),
-    "--root", ROOT, "--cppapplab", BINARY, "--host", "127.0.0.1", "--port", String(port)
-  ], {
-    cwd: ROOT, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, USERPROFILE: home, CPPAPPLAB_STATE_DIR: path.join(base, "学习记录"),
-      CPPAPPLAB_NATIVE_BUILD_ROOT: path.join(base, "cache") }
+  const childEnv = { ...process.env, USERPROFILE: home, CPPAPPLAB_STATE_DIR: path.join(base, "学习记录"),
+    CPPAPPLAB_NATIVE_BUILD_ROOT: path.join(base, "cache") };
+  if (LAUNCHER) {
+    assert.ok(fs.existsSync(LAUNCHER), "Extracted native root EXE required");
+    for (const key of Object.keys(childEnv)) {
+      if (key.toUpperCase() === "PATH") delete childEnv[key];
+    }
+    childEnv.PATH = [path.join(process.env.SystemRoot, "System32"), process.env.SystemRoot].join(path.delimiter);
+    childEnv.CPPAPPLAB_NO_PAUSE = "1";
+  }
+  const child = spawn(LAUNCHER || PYTHON, LAUNCHER ?
+    ["--no-browser", "--port", String(port)] : [
+      path.join(ROOT, "web", "server", "cppapplab_web.py"),
+      "--root", ROOT, "--cppapplab", BINARY, "--host", "127.0.0.1", "--port", String(port)
+    ], {
+    cwd: LAUNCHER ? base : ROOT, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+    env: childEnv
   });
   let logs = "", browser;
   let startupError;
@@ -143,7 +154,7 @@ async function main() {
     assert.deepEqual(Object.keys(exchange.tasks[0]).sort(), ["files", "task_id"]);
     await page.screenshot({ path: path.join(ARTIFACTS, "windows-source-export.png") });
     assert.deepEqual(errors, []);
-    console.log("PASS: native Windows browser, environment distinction, offline editor, real W1 build/run/check and calculator unlock.");
+    console.log("PASS: " + (LAUNCHER ? "extracted root EXE" : "native Windows") + " browser, environment distinction, offline editor, real W1 build/run/check and calculator unlock.");
   } catch (error) {
     console.error(logs);
     throw error;

@@ -107,7 +107,7 @@ def toolchain_present() -> bool:
 
 
 def compiler_profile() -> str:
-    return "native-windows-bundled-gcc16" if NATIVE_WINDOWS else "linux-gcc13"
+    return modern_cpp.native_profile() if NATIVE_WINDOWS else "linux-gcc13"
 
 
 def directory(path: Path, create: bool = False) -> Path:
@@ -306,7 +306,7 @@ def execute(command: list[str], cwd: Path, timeout: float) -> dict[str, Any]:
     return result
 
 
-def check_native_cache(stage: Path, compiler: Path) -> dict[str, str]:
+def check_native_cache(stage: Path, compiler: Path, prefix: Path) -> dict[str, str]:
     # Verify what CMake really selected, not merely the requested arguments.
     cache = stage / "build/CMakeCache.txt"
     native_path_guard(cache)
@@ -315,7 +315,6 @@ def check_native_cache(stage: Path, compiler: Path) -> dict[str, str]:
     selected = {line.split(":", 1)[0]: Path(line.split("=", 1)[1])
                 for line in data.splitlines()
                 if any(line.startswith(name + ":") for name in names) and "=" in line}
-    prefix = compiler.parent.parent
     if (set(selected) != set(names) or
             not os.path.samefile(selected["CMAKE_CXX_COMPILER"], compiler) or
             not os.path.samefile(selected["CMAKE_SYSROOT"], prefix) or
@@ -323,8 +322,14 @@ def check_native_cache(stage: Path, compiler: Path) -> dict[str, str]:
             not selected["GTest_DIR"].resolve().is_relative_to(prefix.resolve()) or
             not (selected["GTest_DIR"] / "GTestConfig.cmake").is_file()):
         raise ProjectError(409, "Modern project CMake did not use the bundled native toolchain.")
-    for value in selected.values():
-        native_path_guard(value)
+    # These are explicitly selected external toolchain paths, not learner
+    # state. Validate their canonical targets against the pinned sysroot rather
+    # than rejecting legitimate MSYS2 symlinks/hard links as unsafe user data.
+    trusted = (selected["CMAKE_CXX_COMPILER"], selected["CMAKE_MAKE_PROGRAM"],
+               selected["GTest_DIR"] / "GTestConfig.cmake")
+    if any(not value.resolve(strict=True).is_relative_to(prefix.resolve(strict=True))
+           for value in trusted):
+        raise ProjectError(409, "Modern project selected a toolchain path outside the configured UCRT64 prefix.")
     return {key: str(value) for key, value in selected.items()}
 
 
@@ -351,7 +356,8 @@ def check(root: Path, workspace_root: Path, project_id: str,
     if NATIVE_WINDOWS and (not native or selected is None):
         return dict(result, status="TOOLCHAIN_UNAVAILABLE")
     compiler = str(selected) if selected is not None else modern_cpp.COMPILER
-    prefix = selected.parent.parent if selected is not None else None
+    prefix = (Path(os.environ["CPPAPPLAB_NATIVE_SYSROOT"]).resolve(strict=True)
+              if selected is not None else None)
     with tempfile.TemporaryDirectory(prefix="cppapplab-modern-check-") as path:
         stage = Path(path)
         native_path_guard(stage)
@@ -394,7 +400,7 @@ def check(root: Path, workspace_root: Path, project_id: str,
                 "-DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=FALSE",
                 "-DCPPAPPLAB_NATIVE_MODERN_PROFILE=ucrt64-gcc16"], 30)
             if configured:
-                result["cmake_toolchain"] = check_native_cache(stage, selected)
+                result["cmake_toolchain"] = check_native_cache(stage, selected, prefix)
             built = configured and step("project-build", [cmake, "--build", "build", "--parallel", "2"], 90)
             tested = built and step("project-test", [ctest, "--test-dir", "build", "--no-tests=error",
                                                     "--output-on-failure"], 45)

@@ -1,5 +1,5 @@
-// Native entry point for the existing bundled Python workbench.
-// No shell, external PATH search, installation, or WSL bootstrap.
+// Native entry point for bundled or explicitly configured external Python.
+// No shell, PATH search, installation, or WSL bootstrap.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -74,14 +74,31 @@ int launch(int argc, wchar_t* argv[]) {
         return fail(L"Cannot locate application directory.");
     }
     const std::wstring root = module.substr(0, separator + 1);
-    const std::wstring python = root + L"runtime\\python.exe";
+    std::wstring python = root + L"runtime\\python.exe";
+    const bool external = regular_file(root + L"EXTERNAL_TOOLCHAIN");
+    if (external) {
+        // Explicit absolute interpreter path avoids current-directory executable lookup.
+        std::wstring configured(32768, L'\0');
+        const DWORD count = GetEnvironmentVariableW(L"CPPAPPLAB_PYTHON", configured.data(),
+                                                   static_cast<DWORD>(configured.size()));
+        if (count == 0 || count >= configured.size()) {
+            return fail(L"Install Python and set CPPAPPLAB_PYTHON to its full python.exe path.");
+        }
+        configured.resize(count);
+        if (configured.size() < 3 || configured[1] != L':' ||
+            (configured[2] != L'\\' && configured[2] != L'/')) {
+            return fail(L"CPPAPPLAB_PYTHON must be an absolute local path.");
+        }
+        python = configured;
+    }
     const std::wstring script = root + L"start-native.py";
     if (!regular_file(python) || !regular_file(script) ||
         !regular_file(root + L"bin\\cppapplab.exe")) {
         return fail(L"Incomplete package. Extract the entire learner ZIP to a writable folder.");
     }
 
-    std::wstring command = quote(python) + L" " + quote(script);
+    // Isolate installed Python from user site packages and PYTHONPATH before import.
+    std::wstring command = quote(python) + (external ? L" -I " : L" ") + quote(script);
     for (int i = 1; i < argc; ++i) {
         command += L" ";
         command += quote(argv[i]);
@@ -112,7 +129,7 @@ int launch(int argc, wchar_t* argv[]) {
     // Attach the suspended child before any code can spawn another process.
     if (!CreateProcessW(python.c_str(), command.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED,
                         nullptr, root.c_str(), &startup, &child)) {
-        return fail(L"Cannot start bundled Python.", GetLastError());
+        return fail(L"Cannot start selected Python.", GetLastError());
     }
     Handle process(child.hProcess);
     Handle thread(child.hThread);

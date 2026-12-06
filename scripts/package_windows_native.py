@@ -219,6 +219,7 @@ def package(root: Path, binary: Path, msys: Path, python_zip: Path, out: Path,
             ("docs/CP7_WINDOWS_HANDOVER.md", "docs/CP7_WINDOWS_HANDOVER.md"),
             ("docs/CP7_WINDOWS_REDISTRIBUTION.md", "docs/CP7_WINDOWS_REDISTRIBUTION.md"),
             ("docs/PRODUCTIZATION_R1.md", "docs/PRODUCTIZATION_R1.md"),
+            ("docs/COURSE_CONTENT_PROVENANCE.md", "docs/COURSE_CONTENT_PROVENANCE.md"),
         ]:
             archive.file(destination, root / source, root)
         for name in ("LICENSE", "LICENSE.md", "COPYING", "NOTICE"):

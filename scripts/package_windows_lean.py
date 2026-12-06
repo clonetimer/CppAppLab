@@ -67,6 +67,27 @@ def package(root: Path, full: Path, prefix: Path, out: Path) -> Path:
         dest = out / f"CppAppLab-Windows-x64-v{manifest['version']}-{commit[:12]}-lean-candidate.zip"
         archive = Archive(dest)
         try:
+            def add_verified_file(name: str, path: Path) -> None:
+                expected = {"sha256": digest(path), "bytes": path.stat().st_size}
+                existing = next((item for item in archive.files
+                                 if item.casefold() == name.casefold()), None)
+                if existing is not None:
+                    if existing != name or archive.files[existing] != expected:
+                        raise RuntimeError("Conflicting duplicate archive entry: " + name)
+                    return
+                archive.file(name, path, root)
+
+            def add_verified_bytes(name: str, content: bytes) -> None:
+                expected = {"sha256": hashlib.sha256(content).hexdigest(),
+                            "bytes": len(content)}
+                existing = next((item for item in archive.files
+                                 if item.casefold() == name.casefold()), None)
+                if existing is not None:
+                    if existing != name or archive.files[existing] != expected:
+                        raise RuntimeError("Conflicting duplicate archive entry: " + name)
+                    return
+                archive.bytes(name, content)
+
             for name in sorted(payload | fixed):
                 with source.open(name) as stream:
                     archive.add(name, stream)
@@ -80,10 +101,10 @@ def package(root: Path, full: Path, prefix: Path, out: Path) -> Path:
                 "docs/PRODUCTIZATION_R1_EXTERNAL.md": "docs/PRODUCTIZATION_R1_EXTERNAL.md",
                 "docs/COURSE_CONTENT_PROVENANCE.md": "docs/COURSE_CONTENT_PROVENANCE.md",
             }.items():
-                archive.file(name, root / path, root)
+                add_verified_file(name, root / path)
             course_provenance_path = root / "provenance/course-content-provenance.json"
             course_provenance = course_provenance_path.read_bytes()
-            archive.bytes("provenance/course-content-provenance.json", course_provenance)
+            add_verified_bytes("provenance/course-content-provenance.json", course_provenance)
             course_provenance_sha256 = hashlib.sha256(course_provenance).hexdigest()
             archive.bytes("EXTERNAL_TOOLCHAIN", b"external-toolchain\n")
             archive.bytes("BUILD-INFO.txt", (

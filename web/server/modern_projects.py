@@ -322,8 +322,14 @@ def check_native_cache(stage: Path, compiler: Path, prefix: Path) -> dict[str, s
             not selected["GTest_DIR"].resolve().is_relative_to(prefix.resolve()) or
             not (selected["GTest_DIR"] / "GTestConfig.cmake").is_file()):
         raise ProjectError(409, "Modern project CMake did not use the bundled native toolchain.")
-    for value in selected.values():
-        native_path_guard(value)
+    # These are explicitly selected external toolchain paths, not learner
+    # state. Validate their canonical targets against the pinned sysroot rather
+    # than rejecting legitimate MSYS2 symlinks/hard links as unsafe user data.
+    trusted = (selected["CMAKE_CXX_COMPILER"], selected["CMAKE_MAKE_PROGRAM"],
+               selected["GTest_DIR"] / "GTestConfig.cmake")
+    if any(not value.resolve(strict=True).is_relative_to(prefix.resolve(strict=True))
+           for value in trusted):
+        raise ProjectError(409, "Modern project selected a toolchain path outside the configured UCRT64 prefix.")
     return {key: str(value) for key, value in selected.items()}
 
 

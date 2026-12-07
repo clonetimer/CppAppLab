@@ -291,6 +291,14 @@ TEST(HttpObservabilityAcceptanceTest, TracksPersistentAndActiveConnectionGauges)
     const std::string second = client.read_response();
     EXPECT_NE(second.find("Connection: close\r\n"), std::string::npos);
     EXPECT_TRUE(client.read_until_eof().empty());
+    // TCP EOF is observable by the client as soon as the peer closes its socket;
+    // the reactor publishes the corresponding gauge update immediately after
+    // closesocket returns. Synchronize on the public metrics contract rather
+    // than sampling that cross-thread boundary in the same instruction window.
+    wait_until([&] {
+        const auto current = server.metrics();
+        return current.active_connections == 0U && current.closed_connections == 1U;
+    });
 
     metrics = server.metrics();
     EXPECT_EQ(metrics.active_connections, 0U);

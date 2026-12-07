@@ -641,6 +641,19 @@ std::filesystem::path fixture_for_build(const Workspace& workspace,
     const auto staged = platform_root / workspace.task->acceptance_fixture;
     windows_state_io::ensure_directory(staged);
     windows_state_io::copy_tree(fixture, staged);
+    // W8 HTTP Server's fixed fixture composes the already-accepted Router and
+    // ThreadPool platform implementations. Stage those trusted dependencies
+    // under the same platform root used by the fixture's relative CMake paths;
+    // never source them from the learner workspace.
+    if (workspace.task->id == "w8.http-server") {
+        for (const auto* dependency : {
+                 "labs/w8/router/reference",
+                 "labs/w6/thread-pool/reference"}) {
+            const auto source = data_root() / dependency;
+            windows_state_io::require_directory(source);
+            windows_state_io::copy_tree(source, platform_root / dependency);
+        }
+    }
     // Preserve trusted fixture-relative CMake helpers, including the
     // portable CLI smoke used by W6 and W8. Never copy learner CMake files.
     const auto scripts = platform_root / "cmake";

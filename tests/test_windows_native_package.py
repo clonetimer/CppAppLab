@@ -7,6 +7,7 @@ for learner operations. It is not a clean physical-machine/network-isolation tes
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -75,6 +76,107 @@ def verify_extract(archive: Path, destination: Path, *, external: bool = False) 
         assert "EXTERNAL_TOOLCHAIN" not in manifest["files"]
         print(f"[PASS] Extracted and verified {len(manifest['files'])} full portable package files.")
     return manifest
+
+
+def native_ipv4_listener_pids(port: int) -> set[int]:
+    """Read actual Windows TCP LISTEN rows; never infer absence from a timeout."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Row(ctypes.Structure):
+        _fields_ = [(name, wintypes.DWORD) for name in (
+            "state", "local_addr", "local_port", "remote_addr", "remote_port", "pid")]
+
+    class Table(ctypes.Structure):
+        _fields_ = [("count", wintypes.DWORD), ("rows", Row * 1)]
+
+    dll = ctypes.WinDLL("iphlpapi", use_last_error=True)
+    api = dll.GetExtendedTcpTable
+    api.argtypes = [wintypes.LPVOID, ctypes.POINTER(wintypes.DWORD), wintypes.BOOL,
+                    wintypes.ULONG, ctypes.c_int, wintypes.ULONG]
+    api.restype = wintypes.DWORD
+    size = wintypes.DWORD(0)
+    # TCP_TABLE_OWNER_PID_LISTENER = 3, AF_INET = 2.
+    result = api(None, ctypes.byref(size), False, socket.AF_INET, 3, 0)
+    if result != 122:  # ERROR_INSUFFICIENT_BUFFER
+        raise OSError(result, "GetExtendedTcpTable sizing failed")
+    for _ in range(8):
+        buffer = ctypes.create_string_buffer(size.value)
+        result = api(buffer, ctypes.byref(size), False, socket.AF_INET, 3, 0)
+        if result == 122:
+            continue
+        if result != 0:
+            raise OSError(result, "GetExtendedTcpTable failed")
+        count = wintypes.DWORD.from_buffer_copy(buffer).value
+        offset = Table.rows.offset
+        assert offset + count * ctypes.sizeof(Row) <= len(buffer), (count, len(buffer))
+        rows = (Row * count).from_buffer_copy(buffer, offset)
+        return {int(row.pid) for row in rows
+                if row.state == 2 and socket.ntohs(row.local_port & 0xffff) == port}
+    raise AssertionError("Windows TCP listener table kept growing")
+
+
+@contextmanager
+def track_native_listener(port: int, expected_app: Path):
+    """Capture the actual listening process handle before stopping the service."""
+    import ctypes
+    from ctypes import wintypes
+
+    owners = native_ipv4_listener_pids(port)
+    assert len(owners) == 1, (port, owners)
+    pid = next(iter(owners))
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    kernel.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION. A live HANDLE avoids PID reuse.
+    handle = kernel.OpenProcess(0x00101000, False, pid)
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        name = ctypes.create_unicode_buffer(32768)
+        length = wintypes.DWORD(len(name))
+        if not kernel.QueryFullProcessImageNameW(handle, 0, name, ctypes.byref(length)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        assert Path(name.value).resolve() == expected_app.resolve(), (pid, name.value, expected_app)
+        assert kernel.WaitForSingleObject(handle, 0) == 258, (pid, "listener not alive")
+        assert native_ipv4_listener_pids(port) == {pid}, (port, pid)
+        print(f"[R1] Observed native learner LISTEN port={port} pid={pid}", flush=True)
+
+        def assert_closed() -> None:
+            result = kernel.WaitForSingleObject(handle, 10000)
+            assert result == 0, (port, pid, "learner process did not exit", result)
+            deadline = time.monotonic() + 3
+            while True:
+                owners = native_ipv4_listener_pids(port)
+                if not owners:
+                    break
+                assert time.monotonic() < deadline, (port, "listener survived cleanup", owners)
+                time.sleep(0.05)
+            # A successful connection is always a failure, never retry it.
+            # Timeout alone is not closure evidence: require the signaled
+            # original process handle and absent LISTEN rows before AND after.
+            try:
+                connection = socket.create_connection(("127.0.0.1", port), timeout=3)
+            except (ConnectionRefusedError, TimeoutError) as exc:
+                assert not native_ipv4_listener_pids(port), (port, "listener reappeared")
+                assert kernel.WaitForSingleObject(handle, 0) == 0, (port, pid)
+                print(f"[R1] Native learner exited; no LISTEN port={port} pid={pid}; "
+                      f"connection={type(exc).__name__}", flush=True)
+            else:
+                connection.close()
+                raise AssertionError(f"Native learner port {port} accepted a connection after cleanup")
+
+        yield assert_closed
+    finally:
+        if not kernel.CloseHandle(handle):
+            raise ctypes.WinError(ctypes.get_last_error())
 
 
 def verify(archive: Path, external_prefix: Path | None = None,
@@ -692,42 +794,33 @@ def verify(archive: Path, external_prefix: Path | None = None,
                                     if server.poll() is None:
                                         server.kill()
                                         server.wait(timeout=10)
-                            def assert_echo_port_closed(port):
-                                try:
-                                    connection = socket.create_connection(("127.0.0.1", port), timeout=0.5)
-                                except ConnectionRefusedError:
-                                    return
-                                connection.close()
-                                # A successful connection could itself stop a one-shot learner,
-                                # so never retry a successful connection as a cleanup proof.
-                                raise AssertionError(f"Native learner server survived cleanup on port {port}")
-
                             service = request(echo_endpoint + "/service/start", "POST", {})
                             assert service["state"] == "RUNNING" and service["port"] > 0, service
                             original_port = service["port"]
-                            same = request(echo_endpoint + "/service/start", "POST", {})
-                            assert same["state"] == "RUNNING" and same["port"] == original_port, same
-                            message = "CppAppLab native Web Job echo"
-                            echoed = request(echo_endpoint + "/service/echo", "POST", {"message": message})
-                            assert echoed["success"] and message in echoed["output"], echoed
-                            ended = request(echo_endpoint + "/service/stop", "POST", {})
-                            assert ended["state"] == "STOPPED", ended
-                            assert_echo_port_closed(original_port)
+                            with track_native_listener(original_port, app) as assert_closed:
+                                same = request(echo_endpoint + "/service/start", "POST", {})
+                                assert same["state"] == "RUNNING" and same["port"] == original_port, same
+                                message = "CppAppLab native Web Job echo"
+                                echoed = request(echo_endpoint + "/service/echo", "POST", {"message": message})
+                                assert echoed["success"] and message in echoed["output"], echoed
+                                ended = request(echo_endpoint + "/service/stop", "POST", {})
+                                assert ended["state"] == "STOPPED", ended
+                                assert_closed()
 
                             waiting = request(echo_endpoint + "/service/start", "POST", {})
                             assert waiting["state"] == "RUNNING", waiting
-                            stopped = request(echo_endpoint + "/service/stop", "POST", {})
-                            assert stopped["state"] == "STOPPED", stopped
-                            assert_echo_port_closed(waiting["port"])
+                            with track_native_listener(waiting["port"], app) as assert_closed:
+                                stopped = request(echo_endpoint + "/service/stop", "POST", {})
+                                assert stopped["state"] == "STOPPED", stopped
+                                assert_closed()
 
                             waiting = request(echo_endpoint + "/service/start", "POST", {})
                             assert waiting["state"] == "RUNNING", waiting
-                            # Kill root EXE while learner is blocked on accept. Allow bounded
-                            # OS job cleanup and verify actual learner port, not just Web port.
-                            stop(proc)
-                            proc = None
-                            time.sleep(1)
-                            assert_echo_port_closed(waiting["port"])
+                            # Kill the root EXE while the actual learner is blocked on accept.
+                            with track_native_listener(waiting["port"], app) as assert_closed:
+                                stop(proc)
+                                proc = None
+                                assert_closed()
                             proc, _ = start(log, expected_native_count=8)
                             token = request("/api/v1/session")["csrf_token"]
                             assert states()[echo_id] == "PASSED", states()

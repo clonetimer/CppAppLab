@@ -646,7 +646,10 @@ std::filesystem::path fixture_for_build(const Workspace& workspace,
     // under the same platform root used by the fixture's relative CMake paths;
     // never source them from the learner workspace.
     if (workspace.task->id == "w8.http-server" ||
-        workspace.task->id == "w8.http-keep-alive") {
+        workspace.task->id == "w8.http-keep-alive" ||
+        workspace.task->id == "w8.http-connection-guards" ||
+        workspace.task->id == "w8.http-graceful-shutdown" ||
+        workspace.task->id == "w8.http-observability") {
         for (const auto* dependency : {
                  "labs/w8/router/reference",
                  "labs/w6/thread-pool/reference"}) {

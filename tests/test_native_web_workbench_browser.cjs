@@ -76,8 +76,16 @@ async function candidateDom(page) {
     await page.locator('.task-link[data-task-id="' + id + '"]').click();
     await page.waitForFunction(id =>
       document.querySelector("#task-breadcrumb")?.textContent === id, id);
-    await page.waitForFunction(() => !document.querySelector("#start-button").disabled);
-    await page.locator("#start-button").click();
+    // A restored workspace can already be ready with Start hidden.
+    await page.waitForFunction(() => {
+      const start = document.querySelector("#start-button");
+      const ready = document.querySelector("#workspace-state")?.textContent === "工作区已就绪" &&
+        document.querySelector("#editor-engine-status")?.textContent === "基础编辑器（离线）";
+      return ready || (start && !start.hidden && !start.disabled && start.getClientRects().length > 0);
+    });
+    if (await page.locator("#start-button").isVisible()) {
+      await page.locator("#start-button").click();
+    }
     await page.waitForFunction(() =>
       document.querySelector("#workspace-state")?.textContent === "工作区已就绪" &&
       document.querySelector("#editor-engine-status")?.textContent === "基础编辑器（离线）",

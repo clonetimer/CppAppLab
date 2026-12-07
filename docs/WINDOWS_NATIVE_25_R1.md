@@ -249,3 +249,14 @@ PR #110 分支已基于 Linux RC.2 main 安全重放，当前仍为 Draft。包�
 - 当前两个技术专项均未达到严格等价证明。建议保持所有正式合同和平台原生测试，不通过“预约一个 SOCKET”宣称数值复用已证明，也不把 NTFS 目录替代物称为 FIFO。可增加确定性内部 generation-token stale-event 单测与真实 Winsock 生命周期测试，但应与 OS 数值复用证据分开报告；若无法可靠构造真实数值复用，应保留为明确平台差异和风险，不伪造通过。
 - 正式产品默认门禁仍为5/25，原因是课程候选开关仅用于隔离验收；25/25候选产品与浏览器测试通过不自动变更普通用户默认课程开放策略。是否将正式门禁切换为25/25属于产品发布决策，应在所有专项审计、全仓格式/source-build compatibility 非跳过验证、最终产品包复验后，作为独立发布准备步骤审查。不得在未经审批时修改正式默认门禁。
 - 本轮未修改生产代码；同步审计证据和限制。main、Linux 包及 RC.2 未修改，PR 维持 Draft，不合并、不发布。
+
+
+### P5 R1 — 2026-12-07 最终技术专项推进：FIFO 有界拒绝测试
+
+- PR #110 当前 head a71ef8c628cf76e9103c074df338a718a475a0e8，base SHA 3953de823f532b6571280fb6dcc4c54d602f83dc，仍 Draft/open。
+- 前一 head 3291d694ffa0399a4ea9f286f9854584be3333b4 的 [Windows Portable 47830073110/job 146666342280](https://github.com/clonetimer/CppAppLab/actions/runs/47830073110/job/146666342280) 实际日志明确记录双工具链全25课 CLI/Web/EXE 与全课浏览器 DOM：PASS: R1 extracted root EXE browser 25/25, 617/617; actual DOM checks, reload and progression. Reference inputs seeded by real save API. W5 31/31、W6 34/34、W7 Echo 32/32、Chat 37/37、W8 229/229、W9 153/153；HTTP 真实请求及 Job Object stop/root-exit 清理通过。原生探针 artifact 16063149732 的 SHA-256 aa4e98fde95933b58fb9c0ef4da9191ee9968e3eb3b986e28eb8c8ab34082bc2 与 GitHub digest 一致，JSON reference_fixture_only 25/25、617/617。该证据支持前一快照的候选产品通过，不自动代表后续提交。
+- 当前 generation-ID 测试源码审计：Windows 使用真实 TCP RST、后台 worker 延迟完成、替换连接以及一个真实 SOCKET reservation；替换连接必须返回自身 Hello 响应而不能收到旧 worker 的 stale 响应。该行为测试支持 token/connection 代际隔离，但 Reservation 没有保证其 SOCKET 数值等于刚关闭的旧 SOCKET，故不宣称已证明 OS 数值复用。服务端 Windows WSAPoll 路径用每轮快照对应的连接 token，并按 live connections 重建 poll registrations；仍应将确定性 stale-token 语义与 OS handle 数值复用两种证据分别报告。
+- 当前 W9 FIFO Windows 分支使用真实 CreateNamedPipeW、拒绝 pipe 作为 document root、拒绝 DOS device/pipe 路径，并以普通目录项替代 NTFS 目录内不存在的 POSIX FIFO；Linux 保留真实 mkfifo。提交 a71ef8c628cf76e9103c074df338a718a475a0e8 仅增强 W9 测试：对 pipe document-root 拒绝、NUL/CON/pipe 路径请求及非普通目录项请求增加各自小于2秒的有界耗时断言；保留原 404/拒绝断言和 Linux mkfifo 分支。此项是平台能力映射及有界拒绝证据，不声称 Windows NPFS 与 POSIX FIFO 机制相同。新测试尚待 Windows Runner。
+- head 7da8f2607f23fcd19f616bb17074e383e3e063e6 对应 Portable run 47839698117 查询时仍 in_progress；原生探针 47839698057、Foundation 47839697948、Linux package 47839697980、主 CI 47839697999 已 completed/success。此次 W9 有界时间测试提交后产生新 head，必须等待新 head 对应 CI，不能把旧 run 结果算作新测试通过。
+- 浏览器恢复修复后的全25课真实 DOM 证据仍为前一快照 47830073110/job 146666342280，明确25/25、617/617。generation-ID 的 OS SOCKET 数值复用严格等价性仍未证明；应保留为已知平台差异，不能伪造数值复用或放宽 Linux 测试。FIFO 新增 Windows 有界拒绝测试待运行。正式门禁仍为5/25；本轮不自动切换默认课程开放范围，需等新 HEAD 的完整回归及最终产品评审。
+- main 3953de823f532b6571280fb6dcc4c54d602f83dc、Linux RC.2 与 Linux 包保持不变；PR 继续 Draft，不合并、不发布。

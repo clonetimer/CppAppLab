@@ -700,11 +700,16 @@ class CppAppLabWebServer(ThreadingHTTPServer):
         w6 = self.child_env.get("CPPAPPLAB_NATIVE_R1_W6_CANDIDATE") == "1"
         w7_echo = self.child_env.get("CPPAPPLAB_NATIVE_R1_W7_ECHO_CANDIDATE") == "1"
         w7_chat = self.child_env.get("CPPAPPLAB_NATIVE_R1_W7_CHAT_CANDIDATE") == "1"
+        w8_foundation = self.child_env.get("CPPAPPLAB_NATIVE_R1_W8_FOUNDATION_CANDIDATE") == "1"
         return (not NATIVE_WINDOWS or task["week"] <= 4 or
                 (w5 and (task["id"] == "w5.system-lab" or
                          (w6 and (task["id"] == "w6.thread-pool" or
                                   (w7_echo and (task["id"] == "w7.tcp-echo" or
-                                                (w7_chat and task["id"] == "w7.tcp-chat"))))))))
+                                                (w7_chat and (task["id"] == "w7.tcp-chat" or
+                                                              (w8_foundation and task["id"] in {
+                                                                  "w8.http-protocol", "w8.http-parser",
+                                                                  "w8.static-files", "w8.router"
+                                                              })))))))))
 
     def require_task_environment(self, task_id: str) -> None:
         task = self.task_by_id.get(task_id)

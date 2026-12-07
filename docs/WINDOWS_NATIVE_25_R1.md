@@ -260,3 +260,13 @@ PR #110 分支已基于 Linux RC.2 main 安全重放，当前仍为 Draft。包�
 - head 7da8f2607f23fcd19f616bb17074e383e3e063e6 对应 Portable run 47839698117 查询时仍 in_progress；原生探针 47839698057、Foundation 47839697948、Linux package 47839697980、主 CI 47839697999 已 completed/success。此次 W9 有界时间测试提交后产生新 head，必须等待新 head 对应 CI，不能把旧 run 结果算作新测试通过。
 - 浏览器恢复修复后的全25课真实 DOM 证据仍为前一快照 47830073110/job 146666342280，明确25/25、617/617。generation-ID 的 OS SOCKET 数值复用严格等价性仍未证明；应保留为已知平台差异，不能伪造数值复用或放宽 Linux 测试。FIFO 新增 Windows 有界拒绝测试待运行。正式门禁仍为5/25；本轮不自动切换默认课程开放范围，需等新 HEAD 的完整回归及最终产品评审。
 - main 3953de823f532b6571280fb6dcc4c54d602f83dc、Linux RC.2 与 Linux 包保持不变；PR 继续 Draft，不合并、不发布。
+
+
+### P5 R1 — 2026-12-07 FIFO 有界时间测试首轮失败及跨平台编译修复
+
+- PR #110 head 在修复前为 e754fc6656312d8b507ddb0ac004112bd089a273，base/main 冻结 SHA 3953de823f532b6571280fb6dcc4c54d602f83dc，Draft/open。
+- 实际失败日志：Windows Portable run 47843568551/job 146713364507；Linux package run 47843568655/jobs 146715002070、146715002798；主 CI run 47843568526 jobs 146713507828、146713508748、146713508795、146713508529、146713509507。失败共同根因是新测试使用 2s chrono literal，却未引入 std::chrono_literals，导致 GCC/MinGW 报 `unable to find numeric literal operator 'operator""s'`，W9 Secure Static Root 编译失败，进而使 Linux package 的 W9 0/34、静态文件工作流集成测试失败。不是生产代码或 Linux RC 回归。
+- 修复提交 3f062b3644fe5a614396675f344d88ac65c00a52 将三处 2s 改为显式 `std::chrono::seconds(2)`，不依赖字面量命名空间，保留三项独立有界耗时断言及原拒绝行为。新提交待 CI 实测。
+- 同轮原生探针 47843568618 与 Windows Foundation 47843569006 success，但不能覆盖 W9 编译失败；Linux 两版本包均因 W9 测试源码编译失败而失败，必须在修复后重新验证双 Ubuntu 22.04/24.04。
+- generation-ID 源码审计仍未证明 OS SOCKET 数值真实复用；保留真实 RST/延迟 worker/replacement response 的代际行为合同，并将数值复用等价性列为已知平台差异，不伪造复用。W9 Windows 以真实 NPFS pipe 与 DOS device 拒绝映射 POSIX FIFO 安全目标，三处拒绝路径均增加2秒有界断言；不声称 NPFS 等同 NTFS 内部 FIFO，Linux mkfifo 不变。
+- 当前不得切换正式门禁：先等新 HEAD 双工具链全25课、浏览器、native probe、Ubuntu 22.04/24.04、主 CI 及格式/静态分析全部实际通过；再单独提交正式默认课程开放25/25的产品配置变更，并对干净解压包执行切换后完整回归。条件跳过的检查不计 PASS。main、Linux RC.2/包保持冻结；PR 仍 Draft，不合并、不发布。

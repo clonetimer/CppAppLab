@@ -661,7 +661,9 @@ std::filesystem::path fixture_for_build(const Workspace& workspace,
         // via ../../http_test_socket.hpp from course/fixtures/w8/http-server/tests.
         // Preserve that relative include topology in the isolated platform tree.
         const auto socket_helper = data_root() / "course/fixtures/w8/http_test_socket.hpp";
-        windows_state_io::require_regular_file(socket_helper);
+        if (!windows_state_io::regular_exists(socket_helper)) {
+            throw std::runtime_error("HTTP test socket fixture header is missing.");
+        }
         const auto helper_destination = platform_root / "course/fixtures/w8/http_test_socket.hpp";
         windows_state_io::ensure_directory(helper_destination.parent_path());
         windows_state_io::copy_file(socket_helper, helper_destination);

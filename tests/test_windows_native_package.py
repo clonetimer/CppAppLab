@@ -927,6 +927,10 @@ def verify(archive: Path, external_prefix: Path | None = None,
                                 w8_tasks = {
                                     "w8.http-protocol": 33, "w8.http-parser": 39,
                                     "w8.static-files": 31, "w8.router": 43,
+                                    "w8.http-server": 34, "w8.http-connection-policy": 14,
+                                    "w8.http-keep-alive": 8, "w8.http-connection-guards": 9,
+                                    "w8.http-graceful-shutdown": 5, "w8.http-observability": 8,
+                                    "w8.http-operational-load": 5,
                                 }
                                 for w8_id, expected in w8_tasks.items():
                                     assert states()[w8_id] == "AVAILABLE", (w8_id, states())
@@ -936,7 +940,9 @@ def verify(archive: Path, external_prefix: Path | None = None,
                                     assert (workspace / ".cppapplab-workspace").is_file(), w8_id
                                     endpoint = f"/api/v1/workspaces/{w8_id}"
                                     detail = request(f"/api/v1/tasks/{w8_id}")
-                                    reference = package / "labs" / w8_id.split(".")[0] / w8_id.split(".")[1] / "reference"
+                                    lesson_dir = ("http-load-probe" if w8_id == "w8.http-operational-load"
+                                                  else w8_id.split(".")[1])
+                                    reference = package / "labs" / "w8" / lesson_dir / "reference"
                                     starter = w5_cli("check", str(workspace))
                                     assert starter.returncode != 0 and "Result: FAIL" in starter.stdout, (w8_id, starter.stdout)
                                     assert states()[w8_id] == "NEEDS WORK", (w8_id, states())
@@ -953,11 +959,16 @@ def verify(archive: Path, external_prefix: Path | None = None,
                                     assert cli_checked.returncode == 0 and f"Acceptance: {expected}/{expected}" in cli_checked.stdout, (w8_id, cli_checked.stdout)
                                     assert states()[w8_id] == "PASSED", (w8_id, states())
                                     assert (workspace / ".cppapplab/evidence.txt").is_file(), w8_id
-                                    built = request(endpoint + "/app-build", "POST", {})
-                                    assert built["success"], (w8_id, built)
-                                    app = workspace / ".cppapplab/application/learner_app.exe"
-                                    assert app.is_file(), (w8_id, app)
-                                    print(f"[PASS] R1 {profile} {w8_id} extracted EXE/CLI/Web: starter FAIL, reference {expected}/{expected}, app-build, evidence and prerequisite progression.", flush=True)
+                                    if w8_id == "w8.http-server":
+                                        built = request(endpoint + "/app-build", "POST", {})
+                                        assert built["success"], (w8_id, built)
+                                        app = workspace / ".cppapplab/application/learner_app.exe"
+                                        assert app.is_file(), (w8_id, app)
+                                        service = request(endpoint + "/service/start", "POST", {})
+                                        assert service["state"] == "RUNNING" and service["port"] > 0, service
+                                        stopped = request(endpoint + "/service/stop", "POST", {})
+                                        assert stopped["state"] == "STOPPED", stopped
+                                    print(f"[PASS] R1 {profile} {w8_id} extracted EXE/CLI/Web: starter FAIL, reference {expected}/{expected}, evidence and prerequisite progression.", flush=True)
                                 stop(proc)
                                 proc = None
                                 # All five candidate switches are still enabled during this restart.
@@ -977,9 +988,9 @@ def verify(archive: Path, external_prefix: Path | None = None,
                                 checked = request(router_endpoint + "/check", "POST", {})
                                 assert checked["passed"] and "Acceptance: 43/43" in checked["summary"], checked
                                 assert states()["w8.router"] == "PASSED", states()
-                                assert states()["w8.http-server"] == "LINUX/WSL2 REQUIRED", states()
+                                assert all(states()[w8_id] == "PASSED" for w8_id in w8_tasks), states()
                                 assert states()["w9.http-chunked"] == "LINUX/WSL2 REQUIRED", states()
-                                print(f"[PASS] R1 {profile} W8 foundation restart/resume, Router stale/recheck, later lessons remain gated.", flush=True)
+                                print(f"[PASS] R1 {profile} all 11 W8 lessons restart/resume, Router stale/recheck, W9 remains gated.", flush=True)
                                 stop(proc)
                                 proc = None
                                 del env["CPPAPPLAB_NATIVE_R1_W8_FOUNDATION_CANDIDATE"]

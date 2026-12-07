@@ -946,9 +946,12 @@ def verify(archive: Path, external_prefix: Path | None = None,
                                         # This lesson extends HttpMessage; its canonical
                                         # reference implementation is shared with Router.
                                         reference = package / "labs/w8/router/reference"
-                                    elif w8_id == "w8.http-keep-alive":
-                                        # Keep-Alive extends the HTTP Server API and uses
-                                        # its canonical reference implementation.
+                                    elif w8_id in {
+                                        "w8.http-keep-alive", "w8.http-connection-guards",
+                                        "w8.http-graceful-shutdown", "w8.http-observability",
+                                    }:
+                                        # These lessons extend the HTTP Server API; the
+                                        # canonical implementation is maintained centrally.
                                         reference = package / "labs/w8/http-server/reference"
                                     else:
                                         lesson_dir = w8_id.split(".")[1]

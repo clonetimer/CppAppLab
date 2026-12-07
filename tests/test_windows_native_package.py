@@ -940,9 +940,15 @@ def verify(archive: Path, external_prefix: Path | None = None,
                                     assert (workspace / ".cppapplab-workspace").is_file(), w8_id
                                     endpoint = f"/api/v1/workspaces/{w8_id}"
                                     detail = request(f"/api/v1/tasks/{w8_id}")
-                                    lesson_dir = ("http-load-probe" if w8_id == "w8.http-operational-load"
-                                                  else w8_id.split(".")[1])
-                                    reference = package / "labs" / "w8" / lesson_dir / "reference"
+                                    if w8_id == "w8.http-operational-load":
+                                        reference = package / "labs/w8/http-load-probe/reference"
+                                    elif w8_id == "w8.http-connection-policy":
+                                        # This lesson extends HttpMessage; its canonical
+                                        # reference implementation is shared with Router.
+                                        reference = package / "labs/w8/router/reference"
+                                    else:
+                                        lesson_dir = w8_id.split(".")[1]
+                                        reference = package / "labs" / "w8" / lesson_dir / "reference"
                                     starter = w5_cli("check", str(workspace))
                                     assert starter.returncode != 0 and "Result: FAIL" in starter.stdout, (w8_id, starter.stdout)
                                     assert states()[w8_id] == "NEEDS WORK", (w8_id, states())

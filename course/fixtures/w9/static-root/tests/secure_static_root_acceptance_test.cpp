@@ -319,20 +319,26 @@ TEST(SecureStaticRootAcceptanceTest, RejectsFifoWithoutBlocking) {
     ASSERT_NE(pipe, INVALID_HANDLE_VALUE);
     const auto close_pipe = [](void* handle) { (void)::CloseHandle(handle); };
     const std::unique_ptr<void, decltype(close_pipe)> guard(pipe, close_pipe);
+    const auto pipe_root_started = std::chrono::steady_clock::now();
     EXPECT_THROW((StaticFileHandler{std::filesystem::path(pipe_name)}), std::system_error);
+    EXPECT_LT(std::chrono::steady_clock::now() - pipe_root_started, 2s);
     StaticFileHandler handler(tree.root());
+    const auto device_started = std::chrono::steady_clock::now();
     EXPECT_EQ(handler.handle(make_request("GET", "/NUL")).status_code, 404);
     EXPECT_EQ(handler.handle(make_request("GET", "/CON")).status_code, 404);
     EXPECT_EQ(handler.handle(make_request("GET", "/pipe/" +
                   std::filesystem::path(pipe_name).filename().string())).status_code, 404);
+    EXPECT_LT(std::chrono::steady_clock::now() - device_started, 2s);
     // A real non-regular disk entry must also be rejected at the original path.
     std::filesystem::create_directory(tree.root() / "events");
 #else
     const auto fifo = tree.root() / "events";
     ASSERT_EQ(::mkfifo(fifo.c_str(), 0600), 0);
 #endif
+    const auto request_started = std::chrono::steady_clock::now();
     const HttpResponse response =
         StaticFileHandler(tree.root()).handle(make_request("GET", "/events"));
+    EXPECT_LT(std::chrono::steady_clock::now() - request_started, 2s);
     EXPECT_EQ(response.status_code, 404);
 }
 

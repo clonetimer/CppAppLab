@@ -63,7 +63,8 @@ bool task_executable_here(const Task& task) {
            (w5_enabled && (task.id == "w5.system-lab" ||
                           (w6_enabled && (task.id == "w6.thread-pool" ||
                                           (w7_echo_enabled && (task.id == "w7.tcp-echo" ||
-                                                              (w7_chat_enabled && task.id == "w7.tcp-chat")))))));
+                                                              (w7_chat_enabled && (task.id == "w7.tcp-chat" ||
+                                                                                  (w8_foundation_enabled && task.week == 8U)))))))));
 #else
     (void)task;
     return true;

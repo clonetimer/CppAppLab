@@ -649,8 +649,7 @@ def verify(archive: Path, external_prefix: Path | None = None,
                             assert starter.returncode == 0 and "Acceptance: 32/32" in starter.stdout, (starter.stdout, echo_log())
                             assert states()[echo_id] == "PASSED", states()
                             detail = request(f"/api/v1/tasks/{echo_id}")
-                            assert detail["service_profile"] is None, detail
-                            request(echo_endpoint + "/service/start", "POST", {}, status=409)
+                            assert detail["service_profile"]["kind"] == "tcp_echo", detail
                             echo_reference = package / "labs/w7/tcp-echo/reference"
                             for relative in detail["source_files"]:
                                 saved = request(echo_endpoint + "/files/" + relative, "PUT",
@@ -662,8 +661,8 @@ def verify(archive: Path, external_prefix: Path | None = None,
                             assert (echo_workspace / ".cppapplab/evidence.txt").is_file()
                             built = request(echo_endpoint + "/app-build", "POST", {})
                             assert built["success"], built
-                            # Harness-owned bounded server, not the unported Web
-                            # persistent supervisor. The client is the actual CLI.
+                            # Preserve independent real learner CLI loopback proof.
+                            # Test the product-owned job path separately below.
                             app = echo_workspace / ".cppapplab/application/learner_app.exe"
                             assert app.is_file()
                             demo_env = dict(env)
@@ -693,8 +692,42 @@ def verify(archive: Path, external_prefix: Path | None = None,
                                     if server.poll() is None:
                                         server.kill()
                                         server.wait(timeout=10)
+                            def assert_echo_port_closed(port):
+                                try:
+                                    connection = socket.create_connection(("127.0.0.1", port), timeout=0.5)
+                                except ConnectionRefusedError:
+                                    return
+                                connection.close()
+                                # A successful connection could itself stop a one-shot learner,
+                                # so never retry a successful connection as a cleanup proof.
+                                raise AssertionError(f"Native learner server survived cleanup on port {port}")
+
+                            service = request(echo_endpoint + "/service/start", "POST", {})
+                            assert service["state"] == "RUNNING" and service["port"] > 0, service
+                            original_port = service["port"]
+                            same = request(echo_endpoint + "/service/start", "POST", {})
+                            assert same["state"] == "RUNNING" and same["port"] == original_port, same
+                            message = "CppAppLab native Web Job echo"
+                            echoed = request(echo_endpoint + "/service/echo", "POST", {"message": message})
+                            assert echoed["success"] and message in echoed["output"], echoed
+                            ended = request(echo_endpoint + "/service/stop", "POST", {})
+                            assert ended["state"] == "STOPPED", ended
+                            assert_echo_port_closed(original_port)
+
+                            waiting = request(echo_endpoint + "/service/start", "POST", {})
+                            assert waiting["state"] == "RUNNING", waiting
+                            stopped = request(echo_endpoint + "/service/stop", "POST", {})
+                            assert stopped["state"] == "STOPPED", stopped
+                            assert_echo_port_closed(waiting["port"])
+
+                            waiting = request(echo_endpoint + "/service/start", "POST", {})
+                            assert waiting["state"] == "RUNNING", waiting
+                            # Kill root EXE while learner is blocked on accept. Allow bounded
+                            # OS job cleanup and verify actual learner port, not just Web port.
                             stop(proc)
                             proc = None
+                            time.sleep(1)
+                            assert_echo_port_closed(waiting["port"])
                             proc, _ = start(log, expected_native_count=8)
                             token = request("/api/v1/session")["csrf_token"]
                             assert states()[echo_id] == "PASSED", states()
@@ -709,7 +742,7 @@ def verify(archive: Path, external_prefix: Path | None = None,
                             stop(proc)
                             proc = None
                             del env["CPPAPPLAB_NATIVE_R1_W7_ECHO_CANDIDATE"]
-                            print(f"[PASS] R1 {profile} W7 Echo extracted candidate: starter/reference 32/32; real learner CLI loopback; restart/resume/stale; persistent Web service excluded.", flush=True)
+                            print(f"[PASS] R1 {profile} W7 Echo extracted candidate: starter/reference 32/32; real learner CLI loopback; Web Job start/echo/stop/root exit; restart/resume/stale.", flush=True)
                         del env["CPPAPPLAB_NATIVE_R1_W6_CANDIDATE"]
                         print(f"[PASS] R1 {profile} W6 extracted EXE/Web/CLI candidate: 34/34; starter FAIL, application demo, restart/resume/stale.", flush=True)
                     del env["CPPAPPLAB_NATIVE_R1_W5_CANDIDATE"]

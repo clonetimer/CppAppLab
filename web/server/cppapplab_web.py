@@ -165,6 +165,146 @@ class NativeCliSupervisor:
             except (OSError, subprocess.TimeoutExpired):
                 sys.stderr.write("[CppAppLab Web] Native CLI did not exit on shutdown.\n")
 
+class NativeServiceJob:
+    """Win32 job ownership before any learner code is allowed to execute."""
+
+    def __init__(self) -> None:
+        import ctypes
+        from ctypes import wintypes
+
+        class BasicLimit(ctypes.Structure):
+            _fields_ = [
+                ("PerProcessUserTimeLimit", ctypes.c_longlong),
+                ("PerJobUserTimeLimit", ctypes.c_longlong),
+                ("LimitFlags", wintypes.DWORD),
+                ("MinimumWorkingSetSize", ctypes.c_size_t),
+                ("MaximumWorkingSetSize", ctypes.c_size_t),
+                ("ActiveProcessLimit", wintypes.DWORD),
+                ("Affinity", ctypes.c_size_t),
+                ("PriorityClass", wintypes.DWORD),
+                ("SchedulingClass", wintypes.DWORD),
+            ]
+
+        class ExtendedLimit(ctypes.Structure):
+            _fields_ = [
+                ("BasicLimitInformation", BasicLimit),
+                ("IoInfo", ctypes.c_ulonglong * 6),
+                ("ProcessMemoryLimit", ctypes.c_size_t),
+                ("JobMemoryLimit", ctypes.c_size_t),
+                ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                ("PeakJobMemoryUsed", ctypes.c_size_t),
+            ]
+
+        class Accounting(ctypes.Structure):
+            _fields_ = [
+                ("TotalUserTime", ctypes.c_longlong),
+                ("TotalKernelTime", ctypes.c_longlong),
+                ("ThisPeriodTotalUserTime", ctypes.c_longlong),
+                ("ThisPeriodTotalKernelTime", ctypes.c_longlong),
+                ("TotalPageFaultCount", wintypes.DWORD),
+                ("TotalProcesses", wintypes.DWORD),
+                ("ActiveProcesses", wintypes.DWORD),
+                ("TotalTerminatedProcesses", wintypes.DWORD),
+            ]
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        for name, args, result in (
+            ("CreateJobObjectW", [wintypes.LPVOID, wintypes.LPCWSTR], wintypes.HANDLE),
+            ("SetInformationJobObject", [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD], wintypes.BOOL),
+            ("AssignProcessToJobObject", [wintypes.HANDLE, wintypes.HANDLE], wintypes.BOOL),
+            ("QueryInformationJobObject", [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD,
+                                           ctypes.POINTER(wintypes.DWORD)], wintypes.BOOL),
+            ("TerminateJobObject", [wintypes.HANDLE, wintypes.UINT], wintypes.BOOL),
+            ("CloseHandle", [wintypes.HANDLE], wintypes.BOOL),
+        ):
+            function = getattr(kernel, name)
+            function.argtypes = args
+            function.restype = result
+
+        self.kernel = kernel
+        self.ctypes = ctypes
+        self.accounting = Accounting
+        self.handle = kernel.CreateJobObjectW(None, None)
+        if not self.handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        limits = ExtendedLimit()
+        limits.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not kernel.SetInformationJobObject(self.handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+            error = ctypes.WinError(ctypes.get_last_error())
+            self.close()
+            raise error
+
+    def close(self) -> None:
+        if self.handle:
+            if not self.kernel.CloseHandle(self.handle):
+                raise self.ctypes.WinError(self.ctypes.get_last_error())
+            self.handle = None
+
+    def active_processes(self) -> int:
+        if not self.handle:
+            return 0
+        info = self.accounting()
+        if not self.kernel.QueryInformationJobObject(
+            self.handle, 1, self.ctypes.byref(info), self.ctypes.sizeof(info), None
+        ):
+            raise self.ctypes.WinError(self.ctypes.get_last_error())
+        return int(info.ActiveProcesses)
+
+    def terminate(self, process: subprocess.Popen[str], timeout: float) -> bool:
+        if not self.handle:
+            return process.poll() is not None
+        # The wrapper may exit while learner descendants remain.
+        if self.active_processes() and not self.kernel.TerminateJobObject(self.handle, 1):
+            raise self.ctypes.WinError(self.ctypes.get_last_error())
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.active_processes() == 0 and process.poll() is not None:
+                self.close()
+                return True
+            time.sleep(0.025)
+        return False
+
+    @classmethod
+    def start(cls, command: list[str], cwd: Path, env: dict[str, str]
+              ) -> tuple[subprocess.Popen[str], NativeServiceJob]:
+        job = cls()
+        process = None
+        # Trusted packaged CPython waits on a pipe; no learner code before
+        # assignment. -I/-S excludes learner cwd and PYTHONPATH from imports.
+        bootstrap = (
+            "import subprocess, sys\n"
+            "if sys.stdin.buffer.read(1) != b'1': sys.exit(125)\n"
+            "sys.exit(subprocess.call(sys.argv[1:], stdin=subprocess.DEVNULL, "
+            "close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW))\n"
+        )
+        try:
+            process = subprocess.Popen(
+                [sys.executable, "-I", "-S", "-c", bootstrap, *command],
+                cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+                close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+            # The bundled CPython Windows Popen retains its original process
+            # handle. Avoid a PID lookup race with unexpected exit/reuse.
+            if not job.kernel.AssignProcessToJobObject(job.handle, int(process._handle)):
+                raise job.ctypes.WinError(job.ctypes.get_last_error())
+            assert process.stdin is not None
+            process.stdin.write("1")
+            process.stdin.close()
+            return process, job
+        except BaseException:
+            job.close()
+            if process is not None:
+                if process.stdin is not None and not process.stdin.closed:
+                    process.stdin.close()
+                if process.poll() is None:
+                    process.kill()
+                process.wait(timeout=10)
+                if process.stdout is not None:
+                    process.stdout.close()
+            raise
+
+
 RUNTIME_PROFILES: dict[str, dict[str, Any]] = {
     "w1.calculator": {
         "label": "命令行计算器",
@@ -292,6 +432,7 @@ class ServiceSession:
     log_lock: threading.Lock = field(default_factory=threading.Lock)
     log_thread: threading.Thread | None = None
     clients: dict[str, "ServiceChatClient"] = field(default_factory=dict)
+    native_job: NativeServiceJob | None = None
 
 
 
@@ -852,6 +993,14 @@ class CppAppLabWebServer(ThreadingHTTPServer):
 
     @staticmethod
     def _terminate_service_process_group(session: ServiceSession, grace_seconds: float = 2.0) -> bool:
+        if NATIVE_WINDOWS:
+            if session.native_job is None:
+                return False
+            try:
+                return session.native_job.terminate(session.process, max(1.0, grace_seconds))
+            except OSError as exc:
+                CppAppLabWebServer._append_service_log(session, f"\n[CppAppLab Web] Native Job cleanup failed: {exc}\n")
+                return False
         process_group = session.process.pid
         try:
             os.killpg(process_group, signal.SIGTERM)
@@ -895,8 +1044,14 @@ class CppAppLabWebServer(ThreadingHTTPServer):
     def _refresh_service_state(session: ServiceSession) -> None:
         exit_code = session.process.poll()
         if exit_code is not None:
-            if session.state in {"STARTING", "RUNNING"}:
-                CppAppLabWebServer._terminate_service_process_group(session, 0.25)
+            if session.state in {"STARTING", "RUNNING"} or (
+                NATIVE_WINDOWS and session.native_job is not None and session.native_job.handle
+            ):
+                cleaned = CppAppLabWebServer._terminate_service_process_group(session, 0.25)
+                if NATIVE_WINDOWS and not cleaned:
+                    session.exit_code = exit_code
+                    session.state = "FAILED"
+                    return
             session.exit_code = exit_code
             if session.state not in {"STOPPED", "EXPIRED"}:
                 session.state = "STOPPED" if exit_code == 0 else "FAILED"
@@ -931,9 +1086,9 @@ class CppAppLabWebServer(ThreadingHTTPServer):
 
     def start_service(self, task_id: str) -> dict[str, Any]:
         self.require_task_environment(task_id)
-        # Never use the POSIX process-group supervisor for Windows learner services.
-        if NATIVE_WINDOWS:
-            raise ApiError(409, "Windows native persistent service supervision is not yet accepted.")
+        # Only Echo is in the diagnostic native service candidate at this stage.
+        if NATIVE_WINDOWS and task_id != "w7.tcp-echo":
+            raise ApiError(409, "Windows native service supervision is not accepted for this task.")
         profile = SERVICE_PROFILES.get(task_id)
         if profile is None:
             raise ApiError(409, "This task has no registered network-service profile.")
@@ -945,6 +1100,9 @@ class CppAppLabWebServer(ThreadingHTTPServer):
                 self._refresh_service_state(existing)
                 if existing.state in {"STARTING", "RUNNING"} and existing.process.poll() is None:
                     return self._service_snapshot(existing, task_id)
+                if NATIVE_WINDOWS and existing.native_job is not None and existing.native_job.handle:
+                    if not self._terminate_service_process_group(existing):
+                        raise ApiError(503, "Previous native learner service tree has not been cleaned up.")
                 self.service_sessions.pop(task_id, None)
 
             active = 0
@@ -976,7 +1134,10 @@ class CppAppLabWebServer(ThreadingHTTPServer):
             # All registered services request a kernel-assigned ephemeral port
             # and report the actual bound port through their readiness line.
             port = 0
-            executable = workspace / ".cppapplab" / "application" / "learner_app"
+            executable = workspace / ".cppapplab" / "application" / (
+                "learner_app.exe" if NATIVE_WINDOWS else "learner_app"
+            )
+            _validate_native_path_chain(executable)
             try:
                 executable_status = executable.lstat()
             except OSError as exc:
@@ -987,7 +1148,7 @@ class CppAppLabWebServer(ThreadingHTTPServer):
                     "logs": bounded_output(build_output + "\n[CppAppLab Web] " + message + "\n"),
                 }
                 raise ApiError(409, message) from exc
-            if executable.is_symlink() or not executable.is_file() or not os.access(executable, os.X_OK):
+            if _unsafe_regular(executable_status) or not os.access(executable, os.X_OK):
                 message = "The learner service executable is missing or unsafe."
                 self.service_failures[task_id] = {
                     "task_id": task_id, "kind": profile["kind"], "state": "FAILED",
@@ -1013,21 +1174,25 @@ class CppAppLabWebServer(ThreadingHTTPServer):
                         raise ApiError(500, f"Cannot create HTTP service sample: {exc}") from exc
                 command.append(str(document_root))
 
+            native_job = None
             try:
-                process = subprocess.Popen(
-                    command,
-                    cwd=runtime_directory,
-                    env=self.child_env,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    bufsize=1,
-                    close_fds=True,
-                    start_new_session=True,
-                )
+                if NATIVE_WINDOWS:
+                    process, native_job = NativeServiceJob.start(command, runtime_directory, self.child_env)
+                else:
+                    process = subprocess.Popen(
+                        command,
+                        cwd=runtime_directory,
+                        env=self.child_env,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        bufsize=1,
+                        close_fds=True,
+                        start_new_session=True,
+                    )
             except OSError as exc:
                 message = f"Cannot start the registered learner service: {exc}"
                 self.service_failures[task_id] = {
@@ -1044,6 +1209,7 @@ class CppAppLabWebServer(ThreadingHTTPServer):
                 workspace=workspace,
                 process=process,
                 port=port,
+                native_job=native_job,
             )
             self._append_service_log(session, build_output)
             self.service_sessions[task_id] = session
@@ -1402,7 +1568,7 @@ class CppAppLabWebServer(ThreadingHTTPServer):
             stopped = self._terminate_service_process_group(session, 2.0)
             if not stopped:
                 self._append_service_log(
-                    session, "\n[CppAppLab Web] Service process group did not exit after SIGKILL.\n"
+                    session, "\n[CppAppLab Web] Service process tree did not exit after termination.\n"
                 )
             session.exit_code = session.process.poll()
             session.state = "STOPPED" if stopped else "FAILED"
@@ -1736,7 +1902,8 @@ class CppAppLabRequestHandler(BaseHTTPRequestHandler):
             "expected_test_count": task["expected_test_count"],
             "runtime_profile": RUNTIME_PROFILES.get(task_id) if self.server.task_executable(task) else None,
             "service_profile": (SERVICE_PROFILES.get(task_id)
-                                if not NATIVE_WINDOWS and self.server.task_executable(task) else None),
+                                if (not NATIVE_WINDOWS or task_id == "w7.tcp-echo")
+                                and self.server.task_executable(task) else None),
             "execution_available": self.server.task_executable(task),
             "state": current_state,
             "state_reason": state_reason,

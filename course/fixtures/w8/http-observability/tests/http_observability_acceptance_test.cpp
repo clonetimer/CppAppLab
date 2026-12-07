@@ -258,6 +258,12 @@ TEST(HttpObservabilityAcceptanceTest, EmitsStructuredAccessLogAndResponseCounter
     EXPECT_NE(access_log.find("\"response_bytes\":"), std::string::npos);
     EXPECT_NE(access_log.find("\"connection\":\"close\""), std::string::npos);
 
+    // The access log is emitted before the reactor retires the closed socket.
+    // Wait for the observable connection counters rather than racing that transition.
+    wait_until([&] {
+        const HttpServerMetrics current = server.metrics();
+        return current.active_connections == 0U && current.closed_connections == 1U;
+    });
     const HttpServerMetrics metrics = server.metrics();
     EXPECT_EQ(metrics.accepted_connections, 1U);
     EXPECT_EQ(metrics.rejected_connections, 0U);

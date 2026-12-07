@@ -922,7 +922,7 @@ def verify(archive: Path, external_prefix: Path | None = None,
                                 # after its isolated acceptance session has been closed.
                                 env["CPPAPPLAB_NATIVE_R1_W7_CHAT_CANDIDATE"] = "1"
                                 env["CPPAPPLAB_NATIVE_R1_W8_FOUNDATION_CANDIDATE"] = "1"
-                                proc, _ = start(log, expected_native_count=13)
+                                proc, _ = start(log, expected_native_count=20)
                                 token = request("/api/v1/session")["csrf_token"]
                                 w8_tasks = {
                                     "w8.http-protocol": 33, "w8.http-parser": 39,
@@ -972,7 +972,7 @@ def verify(archive: Path, external_prefix: Path | None = None,
                                 stop(proc)
                                 proc = None
                                 # All five candidate switches are still enabled during this restart.
-                                proc, _ = start(log, expected_native_count=13)
+                                proc, _ = start(log, expected_native_count=20)
                                 token = request("/api/v1/session")["csrf_token"]
                                 assert all(states()[w8_id] == "PASSED" for w8_id in w8_tasks), states()
                                 for w8_id in w8_tasks:

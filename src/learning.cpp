@@ -64,7 +64,7 @@ bool task_executable_here(const Task& task) {
                           (w6_enabled && (task.id == "w6.thread-pool" ||
                                           (w7_echo_enabled && (task.id == "w7.tcp-echo" ||
                                                               (w7_chat_enabled && (task.id == "w7.tcp-chat" ||
-                                                                                  (w8_foundation_enabled && (task.id == "w8.http-protocol" || task.id == "w8.http-parser" || task.id == "w8.static-files" || task.id == "w8.router"))))))))));
+                                                                                  (w8_foundation_enabled && (task.week == 8U))))))))));
 #else
     (void)task;
     return true;

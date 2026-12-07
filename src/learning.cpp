@@ -652,7 +652,9 @@ std::filesystem::path fixture_for_build(const Workspace& workspace,
             const auto source = data_root() / dependency;
             windows_state_io::require_directory(source);
             const auto destination = platform_root / dependency;
-            windows_state_io::ensure_directory(destination.parent_path());
+            // copy_tree requires the destination directory itself to exist;
+            // creating only its parent still fails the native directory guard.
+            windows_state_io::ensure_directory(destination);
             windows_state_io::copy_tree(source, destination);
         }
     }

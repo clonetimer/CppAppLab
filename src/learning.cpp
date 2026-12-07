@@ -53,6 +53,8 @@ bool task_executable_here(const Task& task) {
     const char* w6 = std::getenv("CPPAPPLAB_NATIVE_R1_W6_CANDIDATE");
     const char* w7_echo = std::getenv("CPPAPPLAB_NATIVE_R1_W7_ECHO_CANDIDATE");
     const char* w7_chat = std::getenv("CPPAPPLAB_NATIVE_R1_W7_CHAT_CANDIDATE");
+    const char* w8_foundation = std::getenv("CPPAPPLAB_NATIVE_R1_W8_FOUNDATION_CANDIDATE");
+    const bool w8_foundation_enabled = w8_foundation != nullptr && std::string_view(w8_foundation) == "1";
     const bool w7_chat_enabled = w7_chat != nullptr && std::string_view(w7_chat) == "1";
     const bool w7_echo_enabled = w7_echo != nullptr && std::string_view(w7_echo) == "1";
     const bool w5_enabled = w5 != nullptr && std::string_view(w5) == "1";

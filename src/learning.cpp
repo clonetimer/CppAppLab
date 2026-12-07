@@ -1261,7 +1261,7 @@ int build_application_workspace(const std::filesystem::path& workspace_path) {
         arguments.push_back("-pthread");
     }
 #ifdef _WIN32
-    if (task.id == "w7.tcp-echo" || task.id == "w7.tcp-chat") {
+    if (task.id == "w7.tcp-echo" || task.id == "w7.tcp-chat" || task.id == "w8.http-server") {
         arguments.push_back("-lws2_32");
     }
 #endif

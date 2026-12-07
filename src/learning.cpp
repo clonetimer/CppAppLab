@@ -651,7 +651,9 @@ std::filesystem::path fixture_for_build(const Workspace& workspace,
                  "labs/w6/thread-pool/reference"}) {
             const auto source = data_root() / dependency;
             windows_state_io::require_directory(source);
-            windows_state_io::copy_tree(source, platform_root / dependency);
+            const auto destination = platform_root / dependency;
+            windows_state_io::ensure_directory(destination.parent_path());
+            windows_state_io::copy_tree(source, destination);
         }
     }
     // Preserve trusted fixture-relative CMake helpers, including the

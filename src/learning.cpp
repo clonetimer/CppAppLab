@@ -59,12 +59,36 @@ bool task_executable_here(const Task& task) {
     const bool w7_echo_enabled = w7_echo != nullptr && std::string_view(w7_echo) == "1";
     const bool w5_enabled = w5 != nullptr && std::string_view(w5) == "1";
     const bool w6_enabled = w6 != nullptr && std::string_view(w6) == "1";
-    return task.week <= 4U ||
-           (w5_enabled && (task.id == "w5.system-lab" ||
-                          (w6_enabled && (task.id == "w6.thread-pool" ||
-                                          (w7_echo_enabled && (task.id == "w7.tcp-echo" ||
-                                                              (w7_chat_enabled && (task.id == "w7.tcp-chat" ||
-                                                                                  (w8_foundation_enabled && (task.week == 8U))))))))));
+    const char* w9 = std::getenv("CPPAPPLAB_NATIVE_R1_W9_CANDIDATE");
+    const bool w9_enabled = w9 != nullptr && std::string_view(w9) == "1";
+    if (task.week <= 4U) {
+        return true;
+    }
+    if (!w5_enabled) {
+        return false;
+    }
+    if (task.id == "w5.system-lab") {
+        return true;
+    }
+    if (!w6_enabled) {
+        return false;
+    }
+    if (task.id == "w6.thread-pool") {
+        return true;
+    }
+    if (!w7_echo_enabled) {
+        return false;
+    }
+    if (task.id == "w7.tcp-echo") {
+        return true;
+    }
+    if (!w7_chat_enabled) {
+        return false;
+    }
+    if (task.id == "w7.tcp-chat") {
+        return true;
+    }
+    return w8_foundation_enabled && (task.week == 8U || (w9_enabled && task.week == 9U));
 #else
     (void)task;
     return true;
@@ -641,6 +665,15 @@ std::filesystem::path fixture_for_build(const Workspace& workspace,
     const auto staged = platform_root / workspace.task->acceptance_fixture;
     windows_state_io::ensure_directory(staged);
     windows_state_io::copy_tree(fixture, staged);
+    const auto stage_reference = [&](const char* dependency) {
+        const auto source = data_root() / dependency;
+        windows_state_io::require_directory(source);
+        const auto destination = platform_root / dependency;
+        // copy_tree requires the destination directory itself to exist;
+        // creating only its parent still fails the native directory guard.
+        windows_state_io::ensure_directory(destination);
+        windows_state_io::copy_tree(source, destination);
+    };
     // W8 server fixtures compose trusted Router and ThreadPool implementations.
     // The operational-load fixture additionally composes the fixed HTTP Server.
     // Preserve their relative CMake paths, never substituting learner files.
@@ -650,15 +683,7 @@ std::filesystem::path fixture_for_build(const Workspace& workspace,
         workspace.task->id == "w8.http-connection-guards" ||
         workspace.task->id == "w8.http-graceful-shutdown" ||
         workspace.task->id == "w8.http-observability" || load_probe) {
-        const auto stage_reference = [&](const char* dependency) {
-            const auto source = data_root() / dependency;
-            windows_state_io::require_directory(source);
-            const auto destination = platform_root / dependency;
-            // copy_tree requires the destination directory itself to exist;
-            // creating only its parent still fails the native directory guard.
-            windows_state_io::ensure_directory(destination);
-            windows_state_io::copy_tree(source, destination);
-        };
+
         stage_reference("labs/w8/router/reference");
         stage_reference("labs/w6/thread-pool/reference");
         if (load_probe) {
@@ -674,6 +699,16 @@ std::filesystem::path fixture_for_build(const Workspace& workspace,
         const auto helper_destination = platform_root / "course/fixtures/w8/http_test_socket.hpp";
         windows_state_io::ensure_directory(helper_destination.parent_path());
         windows_state_io::copy_file(socket_helper, helper_destination);
+    }
+    // A4 and A5 compile against fixed upstream parser/admission implementations.
+    // Only these catalogued dependencies are staged; the current learner source
+    // continues to be compiled from the learner workspace.
+    if (workspace.task->id == "w9.http-hardening" || workspace.task->id == "w9.http-fuzzing") {
+        stage_reference("labs/w9/http-chunked/reference");
+        if (workspace.task->id == "w9.http-fuzzing") {
+            stage_reference("labs/w9/http-hardening/reference");
+            stage_reference("course/fixtures/w9/http-hardening/include");
+        }
     }
     // Preserve trusted fixture-relative CMake helpers, including the
     // portable CLI smoke used by W6 and W8. Never copy learner CMake files.

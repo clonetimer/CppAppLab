@@ -696,26 +696,27 @@ class CppAppLabWebServer(ThreadingHTTPServer):
         self.service_janitor.start()
 
     def task_executable(self, task: dict[str, Any]) -> bool:
-        candidate_chain = (
-            self.child_env.get("CPPAPPLAB_NATIVE_R1_W5_CANDIDATE") == "1"
-            and self.child_env.get("CPPAPPLAB_NATIVE_R1_W6_CANDIDATE") == "1"
-            and self.child_env.get("CPPAPPLAB_NATIVE_R1_W7_ECHO_CANDIDATE") == "1"
-            and self.child_env.get("CPPAPPLAB_NATIVE_R1_W7_CHAT_CANDIDATE") == "1"
-            and self.child_env.get("CPPAPPLAB_NATIVE_R1_W8_FOUNDATION_CANDIDATE") == "1"
-        )
-        w8_foundation_tasks = {
-            "w8.http-protocol", "w8.http-parser", "w8.static-files", "w8.router"
-        }
+        task_id = task["id"]
+        if not NATIVE_WINDOWS or task["week"] <= 4:
+            return True
+        w5 = self.child_env.get("CPPAPPLAB_NATIVE_R1_W5_CANDIDATE") == "1"
+        w6 = self.child_env.get("CPPAPPLAB_NATIVE_R1_W6_CANDIDATE") == "1"
+        w7_echo = self.child_env.get("CPPAPPLAB_NATIVE_R1_W7_ECHO_CANDIDATE") == "1"
+        w7_chat = self.child_env.get("CPPAPPLAB_NATIVE_R1_W7_CHAT_CANDIDATE") == "1"
+        w8_foundation = self.child_env.get("CPPAPPLAB_NATIVE_R1_W8_FOUNDATION_CANDIDATE") == "1"
+        if w5 and task_id == "w5.system-lab":
+            return True
+        if w5 and w6 and task_id == "w6.thread-pool":
+            return True
+        if w5 and w6 and w7_echo and task_id == "w7.tcp-echo":
+            return True
+        if w5 and w6 and w7_echo and w7_chat and task_id == "w7.tcp-chat":
+            return True
         return (
-            not NATIVE_WINDOWS
-            or task["week"] <= 4
-            or (
-                candidate_chain
-                and task["id"] in {
-                    "w5.system-lab", "w6.thread-pool", "w7.tcp-echo",
-                    "w7.tcp-chat", *w8_foundation_tasks,
-                }
-            )
+            w5 and w6 and w7_echo and w7_chat and w8_foundation
+            and task_id in {
+                "w8.http-protocol", "w8.http-parser", "w8.static-files", "w8.router"
+            }
         )
 
     def require_task_environment(self, task_id: str) -> None:

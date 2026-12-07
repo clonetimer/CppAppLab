@@ -1006,6 +1006,65 @@ def verify(archive: Path, external_prefix: Path | None = None,
                                 print(f"[PASS] R1 {profile} all 11 W8 lessons restart/resume, Router stale/recheck, W9 remains gated.", flush=True)
                                 stop(proc)
                                 proc = None
+                                if os.environ.get("CPPAPPLAB_CI_NATIVE_R1_W9") == "1":
+                                    env["CPPAPPLAB_NATIVE_R1_W9_CANDIDATE"] = "1"
+                                    proc, _ = start(log, expected_native_count=25)
+                                    token = request("/api/v1/session")["csrf_token"]
+                                    w9_tasks = {
+                                        "w9.http-chunked": 35, "w9.request-target": 39,
+                                        "w9.static-root": 34, "w9.http-hardening": 24,
+                                        "w9.http-fuzzing": 21,
+                                    }
+                                    assert sum(w9_tasks.values()) == 153
+                                    for w9_id, expected in w9_tasks.items():
+                                        assert states()[w9_id] == "AVAILABLE", (w9_id, states())
+                                        opened = request(f"/api/v1/tasks/{w9_id}/start", "POST", {})
+                                        assert opened["workspace_ready"] and not opened["resumed"], (w9_id, opened)
+                                        workspace = home / "cppapplab-work" / w9_id
+                                        assert (workspace / ".cppapplab-workspace").is_file(), w9_id
+                                        endpoint = f"/api/v1/workspaces/{w9_id}"
+                                        detail = request(f"/api/v1/tasks/{w9_id}")
+                                        assert detail["expected_test_count"] == expected, (w9_id, detail)
+                                        reference = package / "labs" / "w9" / w9_id.split(".")[1] / "reference"
+                                        starter = w5_cli("check", str(workspace))
+                                        assert starter.returncode != 0 and "Result: FAIL" in starter.stdout, (w9_id, starter.stdout)
+                                        assert states()[w9_id] == "NEEDS WORK", (w9_id, states())
+                                        for relative in detail["source_files"]:
+                                            source = reference / relative
+                                            assert source.is_file(), (w9_id, relative, source)
+                                            saved = request(endpoint + "/files/" + relative, "PUT",
+                                                            {"content": source.read_text(encoding="utf-8")})
+                                            assert saved["saved"], (w9_id, relative, saved)
+                                        checked = request(endpoint + "/check", "POST", {})
+                                        assert checked["passed"] and f"Acceptance: {expected}/{expected}" in checked["summary"], (w9_id, checked)
+                                        cli_checked = w5_cli("check", str(workspace))
+                                        assert cli_checked.returncode == 0 and f"Acceptance: {expected}/{expected}" in cli_checked.stdout, (w9_id, cli_checked.stdout)
+                                        assert states()[w9_id] == "PASSED", (w9_id, states())
+                                        assert (workspace / ".cppapplab/evidence.txt").is_file(), w9_id
+                                        print(f"[PASS] R1 {profile} {w9_id} extracted EXE/CLI/Web: starter FAIL, reference {expected}/{expected}, evidence and prerequisite progression.", flush=True)
+                                    stop(proc)
+                                    proc = None
+                                    proc, _ = start(log, expected_native_count=25)
+                                    token = request("/api/v1/session")["csrf_token"]
+                                    assert all(states()[w9_id] == "PASSED" for w9_id in w9_tasks), states()
+                                    for w9_id in w9_tasks:
+                                        resumed = request(f"/api/v1/tasks/{w9_id}/start", "POST", {})
+                                        assert resumed["resumed"] and resumed["workspace_ready"], (w9_id, resumed)
+                                    endpoint = "/api/v1/workspaces/w9.http-fuzzing"
+                                    relative = "src/admission_invariants.cpp"
+                                    original = (package / "labs/w9/http-fuzzing/reference" / relative).read_text(encoding="utf-8")
+                                    saved = request(endpoint + "/files/" + relative, "PUT",
+                                                    {"content": original + "\n// R1 W9 stale acceptance probe\n"})
+                                    assert saved["saved"], saved
+                                    assert states()["w9.http-fuzzing"] == "STALE", states()
+                                    checked = request(endpoint + "/check", "POST", {})
+                                    assert checked["passed"] and "Acceptance: 21/21" in checked["summary"], checked
+                                    assert all(states()[w9_id] == "PASSED" for w9_id in w9_tasks), states()
+                                    assert all(states()[w8_id] == "PASSED" for w8_id in w8_tasks), states()
+                                    print(f"[PASS] R1 {profile} all five W9 lessons restart/resume, fuzzing stale/recheck; 25-task candidate exercised.", flush=True)
+                                    stop(proc)
+                                    proc = None
+                                    del env["CPPAPPLAB_NATIVE_R1_W9_CANDIDATE"]
                                 del env["CPPAPPLAB_NATIVE_R1_W8_FOUNDATION_CANDIDATE"]
                                 del env["CPPAPPLAB_NATIVE_R1_W7_CHAT_CANDIDATE"]
                             del env["CPPAPPLAB_NATIVE_R1_W7_ECHO_CANDIDATE"]
@@ -1019,8 +1078,15 @@ def verify(archive: Path, external_prefix: Path | None = None,
                     assert states()["w6.thread-pool"] == "LINUX/WSL2 REQUIRED", states()
                     assert states()["w7.tcp-echo"] == "LINUX/WSL2 REQUIRED", states()
                     assert states()["w7.tcp-chat"] == "LINUX/WSL2 REQUIRED", states()
-                    for w8_id in ("w8.http-protocol", "w8.http-parser", "w8.static-files", "w8.router"):
-                        assert states()[w8_id] == "LINUX/WSL2 REQUIRED", states()
+                    for gated_id in (
+                        "w8.http-protocol", "w8.http-parser", "w8.static-files", "w8.router",
+                        "w8.http-server", "w8.http-connection-policy", "w8.http-keep-alive",
+                        "w8.http-connection-guards", "w8.http-graceful-shutdown",
+                        "w8.http-observability", "w8.http-operational-load",
+                        "w9.http-chunked", "w9.request-target", "w9.static-root",
+                        "w9.http-hardening", "w9.http-fuzzing",
+                    ):
+                        assert states()[gated_id] == "LINUX/WSL2 REQUIRED", (gated_id, states())
                     print(f"[PASS] R1 {profile} W5 extracted EXE/Web/CLI candidate: 31/31; starter FAIL, application demo, restart/resume/stale, default gate restored.", flush=True)
 
             except BaseException:

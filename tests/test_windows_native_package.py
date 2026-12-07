@@ -918,6 +918,9 @@ def verify(archive: Path, external_prefix: Path | None = None,
                                 del env["CPPAPPLAB_NATIVE_R1_W7_CHAT_CANDIDATE"]
                                 print(f"[PASS] R1 {profile} W7 Chat extracted candidate: starter FAIL, reference 37/37; real Web two-client broadcast, disconnect, Job stop/root exit; restart/resume/stale.", flush=True)
                             if os.environ.get("CPPAPPLAB_CI_NATIVE_R1_W8_FOUNDATION") == "1":
+                                # W8 is cumulative: re-enable the W7 Chat prerequisite
+                                # after its isolated acceptance session has been closed.
+                                env["CPPAPPLAB_NATIVE_R1_W7_CHAT_CANDIDATE"] = "1"
                                 env["CPPAPPLAB_NATIVE_R1_W8_FOUNDATION_CANDIDATE"] = "1"
                                 proc, _ = start(log, expected_native_count=13)
                                 token = request("/api/v1/session")["csrf_token"]
@@ -964,6 +967,7 @@ def verify(archive: Path, external_prefix: Path | None = None,
                                 stop(proc)
                                 proc = None
                                 del env["CPPAPPLAB_NATIVE_R1_W8_FOUNDATION_CANDIDATE"]
+                                del env["CPPAPPLAB_NATIVE_R1_W7_CHAT_CANDIDATE"]
                             del env["CPPAPPLAB_NATIVE_R1_W7_ECHO_CANDIDATE"]
                             print(f"[PASS] R1 {profile} W7 Echo extracted candidate: starter/reference 32/32; real learner CLI loopback; Web Job start/echo/stop/root exit; restart/resume/stale.", flush=True)
                         del env["CPPAPPLAB_NATIVE_R1_W6_CANDIDATE"]

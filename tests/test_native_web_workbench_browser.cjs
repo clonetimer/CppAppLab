@@ -90,7 +90,16 @@ async function candidateDom(page) {
       document.querySelector('.task-link[data-task-id="' + id + '"]')?.dataset.state === "AVAILABLE", id);
     await open(id);
     const detail = await api("/api/v1/tasks/" + id);
-    assert.equal(detail.expected_test_count, count, id);
+    // exact_stdout has no gtest fixtures (catalog count 0), but its
+    // real CLI check still records the single frozen output contract.
+    if (id === "w1.hello-world") {
+      assert.equal(detail.acceptance_kind, "exact_stdout", id);
+      assert.equal(detail.expected_test_count, 0, id);
+      assert.equal(count, 1, id);
+    } else {
+      assert.equal(detail.acceptance_kind, "cmake_gtest", id);
+      assert.equal(detail.expected_test_count, count, id);
+    }
     const row = catalog.find(line => line.startsWith(id + "\t")).split("\t");
     let reference = path.join(pkg, path.dirname(row[6]), "reference");
     if (id === "w8.http-operational-load") reference = path.join(pkg, "labs/w8/http-load-probe/reference");

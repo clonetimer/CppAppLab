@@ -917,6 +917,53 @@ def verify(archive: Path, external_prefix: Path | None = None,
                                 proc = None
                                 del env["CPPAPPLAB_NATIVE_R1_W7_CHAT_CANDIDATE"]
                                 print(f"[PASS] R1 {profile} W7 Chat extracted candidate: starter FAIL, reference 37/37; real Web two-client broadcast, disconnect, Job stop/root exit; restart/resume/stale.", flush=True)
+                            if os.environ.get("CPPAPPLAB_CI_NATIVE_R1_W8_FOUNDATION") == "1":
+                                env["CPPAPPLAB_NATIVE_R1_W8_FOUNDATION_CANDIDATE"] = "1"
+                                proc, _ = start(log, expected_native_count=13)
+                                token = request("/api/v1/session")["csrf_token"]
+                                w8_tasks = [
+                                    "w8.http-protocol", "w8.http-parser",
+                                    "w8.static-files", "w8.router",
+                                ]
+                                for w8_id in w8_tasks:
+                                    assert states()[w8_id] == "AVAILABLE", (w8_id, states())
+                                    opened = request(f"/api/v1/tasks/{w8_id}/start", "POST", {})
+                                    assert opened["workspace_ready"] and not opened["resumed"], (w8_id, opened)
+                                    workspace = home / "cppapplab-work" / w8_id
+                                    assert (workspace / ".cppapplab-workspace").is_file(), w8_id
+                                    endpoint = f"/api/v1/workspaces/{w8_id}"
+                                    detail = request(f"/api/v1/tasks/{w8_id}")
+                                    reference = package / "labs" / w8_id.split(".")[0] / w8_id.split(".")[1] / "reference"
+                                    starter = w5_cli("check", str(workspace))
+                                    assert starter.returncode != 0 and "Result: FAIL" in starter.stdout, (w8_id, starter.stdout)
+                                    assert states()[w8_id] == "NEEDS WORK", (w8_id, states())
+                                    for relative in detail["source_files"]:
+                                        source = reference / relative
+                                        assert source.is_file(), (w8_id, relative, source)
+                                        saved = request(endpoint + "/files/" + relative, "PUT",
+                                                        {"content": source.read_text(encoding="utf-8")})
+                                        assert saved["saved"], (w8_id, relative, saved)
+                                    checked = request(endpoint + "/check", "POST", {})
+                                    expected = detail["expected_test_count"]
+                                    assert checked["passed"] and f"Acceptance: {expected}/{expected}" in checked["summary"], (w8_id, checked)
+                                    cli_checked = w5_cli("check", str(workspace))
+                                    assert cli_checked.returncode == 0 and f"Acceptance: {expected}/{expected}" in cli_checked.stdout, (w8_id, cli_checked.stdout)
+                                    assert states()[w8_id] == "PASSED", (w8_id, states())
+                                    assert (workspace / ".cppapplab/evidence.txt").is_file(), w8_id
+                                    built = request(endpoint + "/app-build", "POST", {})
+                                    assert built["success"], (w8_id, built)
+                                    app = workspace / ".cppapplab/application/learner_app.exe"
+                                    assert app.is_file(), (w8_id, app)
+                                    print(f"[PASS] R1 {profile} {w8_id} extracted EXE/CLI/Web: starter FAIL, reference {expected}/{expected}, app-build, evidence and prerequisite progression.", flush=True)
+                                stop(proc)
+                                proc = None
+                                proc, _ = start(log)
+                                token = request("/api/v1/session")["csrf_token"]
+                                assert all(states()[task_id] == "PASSED" for task_id in w8_tasks), states()
+                                assert states()["w9.http-chunked"] == "LINUX/WSL2 REQUIRED", states()
+                                stop(proc)
+                                proc = None
+                                del env["CPPAPPLAB_NATIVE_R1_W8_FOUNDATION_CANDIDATE"]
                             del env["CPPAPPLAB_NATIVE_R1_W7_ECHO_CANDIDATE"]
                             print(f"[PASS] R1 {profile} W7 Echo extracted candidate: starter/reference 32/32; real learner CLI loopback; Web Job start/echo/stop/root exit; restart/resume/stale.", flush=True)
                         del env["CPPAPPLAB_NATIVE_R1_W6_CANDIDATE"]

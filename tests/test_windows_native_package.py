@@ -979,8 +979,50 @@ def verify(archive: Path, external_prefix: Path | None = None,
                                         assert app.is_file(), (w8_id, app)
                                         service = request(endpoint + "/service/start", "POST", {})
                                         assert service["state"] == "RUNNING" and service["port"] > 0, service
-                                        stopped = request(endpoint + "/service/stop", "POST", {})
-                                        assert stopped["state"] == "STOPPED", stopped
+                                        with track_native_listener(service["port"], app) as assert_closed:
+                                            same = request(endpoint + "/service/start", "POST", {})
+                                            assert same["state"] == "RUNNING" and same["port"] == service["port"], same
+
+                                            def exchange(method, target, body=None):
+                                                import http.client
+                                                connection = http.client.HTTPConnection("127.0.0.1", service["port"], timeout=5)
+                                                try:
+                                                    connection.request(method, target, body=body,
+                                                                       headers={"Connection": "close"})
+                                                    response = connection.getresponse()
+                                                    return response.status, dict((k.lower(), v) for k, v in response.getheaders()), response.read()
+                                                finally:
+                                                    connection.close()
+
+                                            status, headers, payload = exchange("GET", "/hello")
+                                            assert status == 200 and payload == b"Hello from C++ HTTP Server!\n", (status, headers, payload)
+                                            status, headers, payload = exchange("GET", "/health")
+                                            assert status == 200 and json.loads(payload) == {"status": "ok"}, (status, headers, payload)
+                                            message = b"R1 actual learner HTTP echo"
+                                            status, headers, payload = exchange("POST", "/echo", message)
+                                            assert status == 200 and payload == message, (status, headers, payload)
+                                            # D5 router defines GET only for /hello; HEAD must not
+                                            # silently succeed. Do not invent a new route contract.
+                                            status, headers, _ = exchange("HEAD", "/hello")
+                                            assert status == 405 and headers.get("allow") == "GET", (status, headers)
+                                            status, headers, payload = exchange("GET", "/echo")
+                                            assert status == 405 and headers.get("allow") == "POST", (status, headers, payload)
+                                            status, headers, payload = exchange("GET", "/__r1_missing_7a0e9d__.txt")
+                                            assert status == 404, (status, headers, payload)
+                                            stopped = request(endpoint + "/service/stop", "POST", {})
+                                            assert stopped["state"] == "STOPPED", stopped
+                                            assert_closed()
+                                        waiting = request(endpoint + "/service/start", "POST", {})
+                                        assert waiting["state"] == "RUNNING", waiting
+                                        with track_native_listener(waiting["port"], app) as assert_closed:
+                                            stop(proc)
+                                            proc = None
+                                            assert_closed()
+                                        proc, _ = start(log, expected_native_count=20)
+                                        token = request("/api/v1/session")["csrf_token"]
+                                        assert states()[w8_id] == "PASSED", states()
+                                        assert request(f"/api/v1/tasks/{w8_id}/start", "POST", {})["resumed"]
+                                        print(f"[PASS] R1 {profile} W8 actual HTTP GET/POST/HEAD method rejection, 404/405, Job stop/root exit and resume.", flush=True)
                                     print(f"[PASS] R1 {profile} {w8_id} extracted EXE/CLI/Web: starter FAIL, reference {expected}/{expected}, evidence and prerequisite progression.", flush=True)
                                 stop(proc)
                                 proc = None

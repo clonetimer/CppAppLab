@@ -714,9 +714,7 @@ class CppAppLabWebServer(ThreadingHTTPServer):
             return True
         return (
             w5 and w6 and w7_echo and w7_chat and w8_foundation
-            and task_id in {
-                "w8.http-protocol", "w8.http-parser", "w8.static-files", "w8.router"
-            }
+            and task["week"] == 8
         )
 
     def require_task_environment(self, task_id: str) -> None:

@@ -645,7 +645,8 @@ std::filesystem::path fixture_for_build(const Workspace& workspace,
     // ThreadPool platform implementations. Stage those trusted dependencies
     // under the same platform root used by the fixture's relative CMake paths;
     // never source them from the learner workspace.
-    if (workspace.task->id == "w8.http-server") {
+    if (workspace.task->id == "w8.http-server" ||
+        workspace.task->id == "w8.http-keep-alive") {
         for (const auto* dependency : {
                  "labs/w8/router/reference",
                  "labs/w6/thread-pool/reference"}) {

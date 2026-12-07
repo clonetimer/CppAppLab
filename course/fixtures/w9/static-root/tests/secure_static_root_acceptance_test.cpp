@@ -303,6 +303,7 @@ TEST(SecureStaticRootAcceptanceTest, RejectsIntermediateDirectorySymlink) {
     EXPECT_EQ(response.status_code, 404);
 }
 
+// Windows NPFS has no NTFS directory-entry FIFO; assert each native rejection is bounded.
 TEST(SecureStaticRootAcceptanceTest, RejectsFifoWithoutBlocking) {
     TemporaryTree tree;
 #ifdef _WIN32

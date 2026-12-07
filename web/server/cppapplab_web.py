@@ -1099,8 +1099,11 @@ class CppAppLabWebServer(ThreadingHTTPServer):
 
     def start_service(self, task_id: str) -> dict[str, Any]:
         self.require_task_environment(task_id)
-        # Only the gated W7 services are in the diagnostic native candidate.
-        if NATIVE_WINDOWS and task_id not in {"w7.tcp-echo", "w7.tcp-chat"}:
+        # W7 network services and the W8 HTTP server are supervised by native Job Objects.
+        native_service_tasks = {"w7.tcp-echo", "w7.tcp-chat"}
+        if self.child_env.get("CPPAPPLAB_NATIVE_R1_W8_FOUNDATION_CANDIDATE") == "1":
+            native_service_tasks.add("w8.http-server")
+        if NATIVE_WINDOWS and task_id not in native_service_tasks:
             raise ApiError(409, "Windows native service supervision is not accepted for this task.")
         profile = SERVICE_PROFILES.get(task_id)
         if profile is None:
@@ -1915,7 +1918,9 @@ class CppAppLabRequestHandler(BaseHTTPRequestHandler):
             "expected_test_count": task["expected_test_count"],
             "runtime_profile": RUNTIME_PROFILES.get(task_id) if self.server.task_executable(task) else None,
             "service_profile": (SERVICE_PROFILES.get(task_id)
-                                if (not NATIVE_WINDOWS or task_id in {"w7.tcp-echo", "w7.tcp-chat"})
+                                if (not NATIVE_WINDOWS or task_id in {"w7.tcp-echo", "w7.tcp-chat"}
+                                    or (task_id == "w8.http-server" and
+                                        self.server.child_env.get("CPPAPPLAB_NATIVE_R1_W8_FOUNDATION_CANDIDATE") == "1"))
                                 and self.server.task_executable(task) else None),
             "execution_available": self.server.task_executable(task),
             "state": current_state,

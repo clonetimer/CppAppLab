@@ -641,18 +641,16 @@ std::filesystem::path fixture_for_build(const Workspace& workspace,
     const auto staged = platform_root / workspace.task->acceptance_fixture;
     windows_state_io::ensure_directory(staged);
     windows_state_io::copy_tree(fixture, staged);
-    // W8 HTTP Server's fixed fixture composes the already-accepted Router and
-    // ThreadPool platform implementations. Stage those trusted dependencies
-    // under the same platform root used by the fixture's relative CMake paths;
-    // never source them from the learner workspace.
+    // W8 server fixtures compose trusted Router and ThreadPool implementations.
+    // The operational-load fixture additionally composes the fixed HTTP Server.
+    // Preserve their relative CMake paths, never substituting learner files.
+    const bool load_probe = workspace.task->id == "w8.http-operational-load";
     if (workspace.task->id == "w8.http-server" ||
         workspace.task->id == "w8.http-keep-alive" ||
         workspace.task->id == "w8.http-connection-guards" ||
         workspace.task->id == "w8.http-graceful-shutdown" ||
-        workspace.task->id == "w8.http-observability") {
-        for (const auto* dependency : {
-                 "labs/w8/router/reference",
-                 "labs/w6/thread-pool/reference"}) {
+        workspace.task->id == "w8.http-observability" || load_probe) {
+        const auto stage_reference = [&](const char* dependency) {
             const auto source = data_root() / dependency;
             windows_state_io::require_directory(source);
             const auto destination = platform_root / dependency;
@@ -660,6 +658,11 @@ std::filesystem::path fixture_for_build(const Workspace& workspace,
             // creating only its parent still fails the native directory guard.
             windows_state_io::ensure_directory(destination);
             windows_state_io::copy_tree(source, destination);
+        };
+        stage_reference("labs/w8/router/reference");
+        stage_reference("labs/w6/thread-pool/reference");
+        if (load_probe) {
+            stage_reference("labs/w8/http-server/reference");
         }
         // The HTTP server acceptance test includes this shared fixture helper
         // via ../../http_test_socket.hpp from course/fixtures/w8/http-server/tests.

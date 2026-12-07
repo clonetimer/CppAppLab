@@ -52,13 +52,16 @@ bool task_executable_here(const Task& task) {
     const char* w5 = std::getenv("CPPAPPLAB_NATIVE_R1_W5_CANDIDATE");
     const char* w6 = std::getenv("CPPAPPLAB_NATIVE_R1_W6_CANDIDATE");
     const char* w7_echo = std::getenv("CPPAPPLAB_NATIVE_R1_W7_ECHO_CANDIDATE");
+    const char* w7_chat = std::getenv("CPPAPPLAB_NATIVE_R1_W7_CHAT_CANDIDATE");
+    const bool w7_chat_enabled = w7_chat != nullptr && std::string_view(w7_chat) == "1";
     const bool w7_echo_enabled = w7_echo != nullptr && std::string_view(w7_echo) == "1";
     const bool w5_enabled = w5 != nullptr && std::string_view(w5) == "1";
     const bool w6_enabled = w6 != nullptr && std::string_view(w6) == "1";
     return task.week <= 4U ||
            (w5_enabled && (task.id == "w5.system-lab" ||
                           (w6_enabled && (task.id == "w6.thread-pool" ||
-                                          (w7_echo_enabled && task.id == "w7.tcp-echo")))));
+                                          (w7_echo_enabled && (task.id == "w7.tcp-echo" ||
+                                                              (w7_chat_enabled && task.id == "w7.tcp-chat")))))));
 #else
     (void)task;
     return true;
@@ -1228,7 +1231,7 @@ int build_application_workspace(const std::filesystem::path& workspace_path) {
         arguments.push_back("-pthread");
     }
 #ifdef _WIN32
-    if (task.id == "w7.tcp-echo") {
+    if (task.id == "w7.tcp-echo" || task.id == "w7.tcp-chat") {
         arguments.push_back("-lws2_32");
     }
 #endif
@@ -1250,7 +1253,7 @@ int build_application_workspace(const std::filesystem::path& workspace_path) {
         std::cout << " [platform] " << relative;
     }
 #ifdef _WIN32
-    if (task.id == "w7.tcp-echo") {
+    if (task.id == "w7.tcp-echo" || task.id == "w7.tcp-chat") {
         std::cout << " -lws2_32";
     }
 #endif

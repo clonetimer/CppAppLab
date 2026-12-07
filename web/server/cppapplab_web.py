@@ -699,10 +699,12 @@ class CppAppLabWebServer(ThreadingHTTPServer):
         w5 = self.child_env.get("CPPAPPLAB_NATIVE_R1_W5_CANDIDATE") == "1"
         w6 = self.child_env.get("CPPAPPLAB_NATIVE_R1_W6_CANDIDATE") == "1"
         w7_echo = self.child_env.get("CPPAPPLAB_NATIVE_R1_W7_ECHO_CANDIDATE") == "1"
+        w7_chat = self.child_env.get("CPPAPPLAB_NATIVE_R1_W7_CHAT_CANDIDATE") == "1"
         return (not NATIVE_WINDOWS or task["week"] <= 4 or
                 (w5 and (task["id"] == "w5.system-lab" or
                          (w6 and (task["id"] == "w6.thread-pool" or
-                                  (w7_echo and task["id"] == "w7.tcp-echo"))))))
+                                  (w7_echo and (task["id"] == "w7.tcp-echo" or
+                                                (w7_chat and task["id"] == "w7.tcp-chat"))))))))
 
     def require_task_environment(self, task_id: str) -> None:
         task = self.task_by_id.get(task_id)
@@ -1086,8 +1088,8 @@ class CppAppLabWebServer(ThreadingHTTPServer):
 
     def start_service(self, task_id: str) -> dict[str, Any]:
         self.require_task_environment(task_id)
-        # Only Echo is in the diagnostic native service candidate at this stage.
-        if NATIVE_WINDOWS and task_id != "w7.tcp-echo":
+        # Only the gated W7 services are in the diagnostic native candidate.
+        if NATIVE_WINDOWS and task_id not in {"w7.tcp-echo", "w7.tcp-chat"}:
             raise ApiError(409, "Windows native service supervision is not accepted for this task.")
         profile = SERVICE_PROFILES.get(task_id)
         if profile is None:
@@ -1902,7 +1904,7 @@ class CppAppLabRequestHandler(BaseHTTPRequestHandler):
             "expected_test_count": task["expected_test_count"],
             "runtime_profile": RUNTIME_PROFILES.get(task_id) if self.server.task_executable(task) else None,
             "service_profile": (SERVICE_PROFILES.get(task_id)
-                                if (not NATIVE_WINDOWS or task_id == "w7.tcp-echo")
+                                if (not NATIVE_WINDOWS or task_id in {"w7.tcp-echo", "w7.tcp-chat"})
                                 and self.server.task_executable(task) else None),
             "execution_available": self.server.task_executable(task),
             "state": current_state,

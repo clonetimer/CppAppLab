@@ -834,6 +834,89 @@ def verify(archive: Path, external_prefix: Path | None = None,
                             assert result["passed"] and "Acceptance: 32/32" in result["summary"], (result, echo_log())
                             stop(proc)
                             proc = None
+                            if os.environ.get("CPPAPPLAB_CI_NATIVE_R1_W7_CHAT") == "1":
+                                env["CPPAPPLAB_NATIVE_R1_W7_CHAT_CANDIDATE"] = "1"
+                                proc, _ = start(log, expected_native_count=9)
+                                token = request("/api/v1/session")["csrf_token"]
+                                chat_id = "w7.tcp-chat"
+                                assert states()[echo_id] == "PASSED", states()
+                                assert states()[chat_id] == "AVAILABLE", states()
+                                assert states()["w8.http-protocol"] == "LINUX/WSL2 REQUIRED", states()
+                                opened = request(f"/api/v1/tasks/{chat_id}/start", "POST", {})
+                                assert opened["workspace_ready"] and not opened["resumed"], opened
+                                chat_workspace = home / "cppapplab-work" / chat_id
+                                assert (chat_workspace / ".cppapplab-workspace").is_file()
+                                chat_endpoint = f"/api/v1/workspaces/{chat_id}"
+                                def chat_log():
+                                    return (chat_workspace / ".cppapplab/last-check.log").read_text(
+                                        encoding="utf-8", errors="replace")
+                                red = w5_cli("check", str(chat_workspace))
+                                assert red.returncode == 1 and "Result: FAIL" in red.stdout, (red.stdout, chat_log())
+                                assert states()[chat_id] == "NEEDS WORK", states()
+                                detail = request(f"/api/v1/tasks/{chat_id}")
+                                assert detail["service_profile"]["kind"] == "tcp_chat", detail
+                                chat_reference = package / "labs/w7/tcp-chat/reference"
+                                for relative in detail["source_files"]:
+                                    saved = request(chat_endpoint + "/files/" + relative, "PUT",
+                                                    {"content": (chat_reference / relative).read_text(encoding="utf-8")})
+                                    assert saved["saved"], saved
+                                result = request(chat_endpoint + "/check", "POST", {})
+                                assert result["passed"] and "Acceptance: 37/37" in result["summary"], (result, chat_log())
+                                checked = w5_cli("check", str(chat_workspace))
+                                assert checked.returncode == 0 and "Acceptance: 37/37" in checked.stdout, (checked.stdout, chat_log())
+                                assert states()[chat_id] == "PASSED", states()
+                                assert (chat_workspace / ".cppapplab/evidence.txt").is_file()
+                                built = request(chat_endpoint + "/app-build", "POST", {})
+                                assert built["success"], built
+                                chat_app = chat_workspace / ".cppapplab/application/learner_app.exe"
+                                assert chat_app.is_file()
+                                service = request(chat_endpoint + "/service/start", "POST", {})
+                                assert service["state"] == "RUNNING" and service["port"] > 0, service
+                                with track_native_listener(service["port"], chat_app) as assert_closed:
+                                    same = request(chat_endpoint + "/service/start", "POST", {})
+                                    assert same["state"] == "RUNNING" and same["port"] == service["port"], same
+                                    alice = request(chat_endpoint + "/service/chat/connect", "POST", {"nickname": "Alice"})
+                                    bob = request(chat_endpoint + "/service/chat/connect", "POST", {"nickname": "Bob"})
+                                    aid, bid = alice["client_id"], bob["client_id"]
+                                    assert aid != bid and bob["service"]["clients_count"] == 2, bob
+                                    assert "OK NICK Alice" in alice["messages"].get(aid, []), alice
+                                    assert "OK NICK Bob" in bob["messages"].get(bid, []), bob
+                                    assert "* Bob joined" in bob["messages"].get(aid, []), bob
+                                    sent = request(chat_endpoint + "/service/chat/send", "POST",
+                                                   {"client_id": aid, "message": "real native chat"})
+                                    assert "Alice: real native chat" in sent["messages"].get(bid, []), sent
+                                    replied = request(chat_endpoint + "/service/chat/send", "POST",
+                                                      {"client_id": bid, "message": "native reply"})
+                                    assert "Bob: native reply" in replied["messages"].get(aid, []), replied
+                                    left = request(chat_endpoint + "/service/chat/disconnect", "POST", {"client_id": bid})
+                                    assert left["service"]["clients_count"] == 1, left
+                                    # Stop while Alice is still connected, not only while idle.
+                                    ended = request(chat_endpoint + "/service/stop", "POST", {})
+                                    assert ended["state"] == "STOPPED" and ended["clients_count"] == 0, ended
+                                    assert_closed()
+                                waiting = request(chat_endpoint + "/service/start", "POST", {})
+                                assert waiting["state"] == "RUNNING", waiting
+                                with track_native_listener(waiting["port"], chat_app) as assert_closed:
+                                    connected = request(chat_endpoint + "/service/chat/connect", "POST", {"nickname": "RootExit"})
+                                    assert connected["service"]["clients_count"] == 1, connected
+                                    stop(proc)
+                                    proc = None
+                                    assert_closed()
+                                proc, _ = start(log, expected_native_count=9)
+                                token = request("/api/v1/session")["csrf_token"]
+                                assert states()[chat_id] == "PASSED", states()
+                                assert request(f"/api/v1/tasks/{chat_id}/start", "POST", {})["resumed"]
+                                relative = "src/tcp_chat.cpp"
+                                original = (chat_reference / relative).read_text(encoding="utf-8")
+                                request(chat_endpoint + "/files/" + relative, "PUT",
+                                        {"content": original + "\n// R1 W7 Chat stale acceptance probe\n"})
+                                assert states()[chat_id] == "STALE", states()
+                                result = request(chat_endpoint + "/check", "POST", {})
+                                assert result["passed"] and "Acceptance: 37/37" in result["summary"], (result, chat_log())
+                                stop(proc)
+                                proc = None
+                                del env["CPPAPPLAB_NATIVE_R1_W7_CHAT_CANDIDATE"]
+                                print(f"[PASS] R1 {profile} W7 Chat extracted candidate: starter FAIL, reference 37/37; real Web two-client broadcast, disconnect, Job stop/root exit; restart/resume/stale.", flush=True)
                             del env["CPPAPPLAB_NATIVE_R1_W7_ECHO_CANDIDATE"]
                             print(f"[PASS] R1 {profile} W7 Echo extracted candidate: starter/reference 32/32; real learner CLI loopback; Web Job start/echo/stop/root exit; restart/resume/stale.", flush=True)
                         del env["CPPAPPLAB_NATIVE_R1_W6_CANDIDATE"]
@@ -844,6 +927,7 @@ def verify(archive: Path, external_prefix: Path | None = None,
                     assert states()[task_id] == "LINUX/WSL2 REQUIRED", states()
                     assert states()["w6.thread-pool"] == "LINUX/WSL2 REQUIRED", states()
                     assert states()["w7.tcp-echo"] == "LINUX/WSL2 REQUIRED", states()
+                    assert states()["w7.tcp-chat"] == "LINUX/WSL2 REQUIRED", states()
                     print(f"[PASS] R1 {profile} W5 extracted EXE/Web/CLI candidate: 31/31; starter FAIL, application demo, restart/resume/stale, default gate restored.", flush=True)
 
             except BaseException:

@@ -43,6 +43,9 @@ int main(int argc, char** argv) {
         config.port = port;
         cppapplab::net::ChatServer server(std::move(config));
         std::cout << "listening on 127.0.0.1:" << server.port() << '\n';
+#ifdef _WIN32
+        std::cout << std::flush;
+#endif
         server.run();
         return 0;
     } catch (const std::exception& error) {

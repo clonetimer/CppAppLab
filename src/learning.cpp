@@ -657,6 +657,14 @@ std::filesystem::path fixture_for_build(const Workspace& workspace,
             windows_state_io::ensure_directory(destination);
             windows_state_io::copy_tree(source, destination);
         }
+        // The HTTP server acceptance test includes this shared fixture helper
+        // via ../../http_test_socket.hpp from course/fixtures/w8/http-server/tests.
+        // Preserve that relative include topology in the isolated platform tree.
+        const auto socket_helper = data_root() / "course/fixtures/w8/http_test_socket.hpp";
+        windows_state_io::require_regular_file(socket_helper);
+        const auto helper_destination = platform_root / "course/fixtures/w8/http_test_socket.hpp";
+        windows_state_io::ensure_directory(helper_destination.parent_path());
+        windows_state_io::copy_file(socket_helper, helper_destination);
     }
     // Preserve trusted fixture-relative CMake helpers, including the
     // portable CLI smoke used by W6 and W8. Never copy learner CMake files.

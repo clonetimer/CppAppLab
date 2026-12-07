@@ -347,7 +347,7 @@ def verify(archive: Path, external_prefix: Path | None = None,
                         health = request("/api/v1/health")
                         if health["status"] == "ok":
                             assert health["execution_environment"] == "native-windows"
-                            assert health["native_course_count"] == expected_native_count and health["task_count"] == 25
+                            assert health["native_course_count"] == expected_native_count and health["task_count"] == 25, (expected_native_count, health)
                             return process, port
                     except OSError:
                         pass
@@ -924,11 +924,11 @@ def verify(archive: Path, external_prefix: Path | None = None,
                                 env["CPPAPPLAB_NATIVE_R1_W8_FOUNDATION_CANDIDATE"] = "1"
                                 proc, _ = start(log, expected_native_count=13)
                                 token = request("/api/v1/session")["csrf_token"]
-                                w8_tasks = [
-                                    "w8.http-protocol", "w8.http-parser",
-                                    "w8.static-files", "w8.router",
-                                ]
-                                for w8_id in w8_tasks:
+                                w8_tasks = {
+                                    "w8.http-protocol": 33, "w8.http-parser": 39,
+                                    "w8.static-files": 31, "w8.router": 43,
+                                }
+                                for w8_id, expected in w8_tasks.items():
                                     assert states()[w8_id] == "AVAILABLE", (w8_id, states())
                                     opened = request(f"/api/v1/tasks/{w8_id}/start", "POST", {})
                                     assert opened["workspace_ready"] and not opened["resumed"], (w8_id, opened)
@@ -947,7 +947,7 @@ def verify(archive: Path, external_prefix: Path | None = None,
                                                         {"content": source.read_text(encoding="utf-8")})
                                         assert saved["saved"], (w8_id, relative, saved)
                                     checked = request(endpoint + "/check", "POST", {})
-                                    expected = detail["expected_test_count"]
+                                    assert detail["expected_test_count"] == expected, (w8_id, detail)
                                     assert checked["passed"] and f"Acceptance: {expected}/{expected}" in checked["summary"], (w8_id, checked)
                                     cli_checked = w5_cli("check", str(workspace))
                                     assert cli_checked.returncode == 0 and f"Acceptance: {expected}/{expected}" in cli_checked.stdout, (w8_id, cli_checked.stdout)
@@ -960,10 +960,26 @@ def verify(archive: Path, external_prefix: Path | None = None,
                                     print(f"[PASS] R1 {profile} {w8_id} extracted EXE/CLI/Web: starter FAIL, reference {expected}/{expected}, app-build, evidence and prerequisite progression.", flush=True)
                                 stop(proc)
                                 proc = None
-                                proc, _ = start(log)
+                                # All five candidate switches are still enabled during this restart.
+                                proc, _ = start(log, expected_native_count=13)
                                 token = request("/api/v1/session")["csrf_token"]
-                                assert all(states()[task_id] == "PASSED" for task_id in w8_tasks), states()
+                                assert all(states()[w8_id] == "PASSED" for w8_id in w8_tasks), states()
+                                for w8_id in w8_tasks:
+                                    resumed = request(f"/api/v1/tasks/{w8_id}/start", "POST", {})
+                                    assert resumed["resumed"] and resumed["workspace_ready"], (w8_id, resumed)
+                                router_endpoint = "/api/v1/workspaces/w8.router"
+                                relative = "src/main.cpp"
+                                original = (package / "labs/w8/router/reference" / relative).read_text(encoding="utf-8")
+                                saved = request(router_endpoint + "/files/" + relative, "PUT",
+                                                {"content": original + "\n// R1 W8 Router stale acceptance probe\n"})
+                                assert saved["saved"], saved
+                                assert states()["w8.router"] == "STALE", states()
+                                checked = request(router_endpoint + "/check", "POST", {})
+                                assert checked["passed"] and "Acceptance: 43/43" in checked["summary"], checked
+                                assert states()["w8.router"] == "PASSED", states()
+                                assert states()["w8.http-server"] == "LINUX/WSL2 REQUIRED", states()
                                 assert states()["w9.http-chunked"] == "LINUX/WSL2 REQUIRED", states()
+                                print(f"[PASS] R1 {profile} W8 foundation restart/resume, Router stale/recheck, later lessons remain gated.", flush=True)
                                 stop(proc)
                                 proc = None
                                 del env["CPPAPPLAB_NATIVE_R1_W8_FOUNDATION_CANDIDATE"]
@@ -979,6 +995,8 @@ def verify(archive: Path, external_prefix: Path | None = None,
                     assert states()["w6.thread-pool"] == "LINUX/WSL2 REQUIRED", states()
                     assert states()["w7.tcp-echo"] == "LINUX/WSL2 REQUIRED", states()
                     assert states()["w7.tcp-chat"] == "LINUX/WSL2 REQUIRED", states()
+                    for w8_id in ("w8.http-protocol", "w8.http-parser", "w8.static-files", "w8.router"):
+                        assert states()[w8_id] == "LINUX/WSL2 REQUIRED", states()
                     print(f"[PASS] R1 {profile} W5 extracted EXE/Web/CLI candidate: 31/31; starter FAIL, application demo, restart/resume/stale, default gate restored.", flush=True)
 
             except BaseException:

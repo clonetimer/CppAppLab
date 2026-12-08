@@ -76,7 +76,7 @@ def package(root: Path, full: Path, prefix: Path, out: Path) -> Path:
             raise RuntimeError("Full candidate not bound to this checkout.")
         manifest = {key: value for key, value in original.items() if key != "files"}
         formal_task_ids = [
-            line.split("\\t", 1)[0]
+            line.split("\t", 1)[0]
             for line in (root / "course/tasks.tsv").read_text(encoding="utf-8").splitlines()
             if line and not line.startswith("#")
         ]

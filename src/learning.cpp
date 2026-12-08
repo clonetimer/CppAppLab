@@ -104,7 +104,7 @@ void require_task_environment(const Task& task) {
     if (!task_executable_here(task)) {
         throw std::invalid_argument(
             "Task requires Linux/WSL2: " + task.id +
-            ". Open CppAppLab in Ubuntu; native Windows supports W1-W4.");
+            ". This task is disabled only in the staged Windows diagnostic session.");
     }
 }
 
@@ -2006,7 +2006,7 @@ int guided_learn(std::string_view requested_task_id) {
         }
         if (selected == nullptr) {
 #ifdef _WIN32
-            std::cout << "No unpassed native Windows task is available. W5-W9 require Linux/WSL2.\n";
+            std::cout << "No unpassed task is enabled in this staged Windows diagnostic session.\n";
 #endif
             std::cout << "No unpassed task is currently available.\n"
                       << "Run 'cppapplab progress' to review the course, or choose a task with "

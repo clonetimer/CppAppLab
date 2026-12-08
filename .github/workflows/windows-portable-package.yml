@@ -200,6 +200,14 @@ jobs:
           $env:CPPAPPLAB_PYTHON = (Get-Command python.exe).Source
           $env:CPPAPPLAB_UCRT64_ROOT = Join-Path $env:MSYS2_LOCATION 'ucrt64'
           $env:CPPAPPLAB_BROWSER_ARTIFACT_DIR = Join-Path $lean 'browser'
+          # The browser acceptance must exercise the ordinary product default,
+          # never inherit the staged migration-only diagnostic gate.
+          Get-ChildItem Env: | Where-Object { $_.Name -like 'CPPAPPLAB_NATIVE_R1_*' } | ForEach-Object {
+            Remove-Item -LiteralPath ("Env:" + $_.Name)
+          }
+          if (Get-ChildItem Env: | Where-Object { $_.Name -like 'CPPAPPLAB_NATIVE_R1_*' }) {
+            throw 'A staged Windows diagnostic gate leaked into the default browser session.'
+          }
           node tests/test_native_web_workbench_browser.cjs 2>&1 | Tee-Object -FilePath (Join-Path $lean 'browser-acceptance.txt')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload verified lean CI candidate (not public release)

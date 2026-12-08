@@ -48,7 +48,12 @@ constexpr std::size_t kMaxProgramOutput = 16U * 1024U;
 
 bool task_executable_here(const Task& task) {
 #ifdef _WIN32
-    // Explicit diagnostics only; normal product gate remains at five courses.
+    // Normal Windows product builds expose all 25 native lessons. The staged
+    // gate is retained only for the isolated migration regression harness.
+    const char* diagnostic_gate = std::getenv("CPPAPPLAB_NATIVE_R1_DIAGNOSTIC_GATE");
+    if (diagnostic_gate == nullptr || std::string_view(diagnostic_gate) != "1") {
+        return true;
+    }
     const char* w5 = std::getenv("CPPAPPLAB_NATIVE_R1_W5_CANDIDATE");
     const char* w6 = std::getenv("CPPAPPLAB_NATIVE_R1_W6_CANDIDATE");
     const char* w7_echo = std::getenv("CPPAPPLAB_NATIVE_R1_W7_ECHO_CANDIDATE");

@@ -221,7 +221,7 @@ def package(root: Path, full: Path, prefix: Path, out: Path) -> Path:
                                 "winpthreads": "14.0.0.r598.ge3d18511f-1",
                             },
                             "static_runtime_review": "PE_IMPORT_SCOPE_REVIEWED_REQUIRED_NOTICES_INCLUDED",
-                            "third_party_source_asset_review": "OWNER_CONFIRMED_AI_GENERATED_CONTENT_SCANNED_NO_EMBEDDED_MEDIA_OR_LONG_VERBATIM_QUOTES",
+                            "third_party_source_asset_review": "OWNER_CONFIRMED_W1_W8_SOURCE_REVIEWED; W9_ADDED_IN_NATIVE_R1_OUTSIDE_PRIOR_REVIEW_SCOPE",
                             "review_scope": "Engineering content and PE dependency review; not legal advice or a legal opinion.",
                             "course_content_provenance_sha256": course_provenance_sha256},
                            indent=2) + "\n").encode("utf-8"))

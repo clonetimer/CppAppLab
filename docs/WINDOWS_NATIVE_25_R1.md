@@ -282,3 +282,15 @@ PR #110 分支已基于 Linux RC.2 main 安全重放，当前仍为 Draft。包�
 - 此为正式默认门禁代码切换的候选提交，必须由新 HEAD 的 Windows Portable（bundled + external）、浏览器、Windows 原生探针、双 Ubuntu 22.04/24.04、主 CI、格式/clang-tidy、ASan/UBSan 及完整 EXE 产品测试全部通过后，才可认定正式切换完成。任何条件跳过均不计 PASS。失败则修复后再验，不撤销或降低617项合同。
 - 技术专项说明：W8 已有真实 RST/worker/replacement stale-response 代际隔离行为测试，但 OS SOCKET 数值复用不保证，保留为明确平台实现差异；W9 Windows 使用真实 NPFS 命名管道/DOS device 拒绝与2秒有界测试，Linux 保留真实 mkfifo，不能称为底层机制完全相同。相关新增测试仍须由新 HEAD CI 实测。
 - main `3953de823f532b6571280fb6dcc4c54d602f83dc`、Linux RC.2 和 Linux 包保持不变；PR #110 保持 Draft，不合并、不发布。默认门禁25/25只有在本提交组全部 CI 成功后才可标记正式切换完成。
+
+
+### P5-F — 2026-12-08 正式25/25默认门禁复验：诊断测试与普通产品环境隔离修复
+
+- PR #110 在本次修复前 HEAD 37bb22422c52850ffbf68f8e2b446ce9c48d868d，base/main 3953de823f532b6571280fb6dcc4c54d602f83dc。此前 workflow 47996827493 Foundation 失败：旧 NativeLearningWorkflow.LinuxTasksRemainVisibleButCannotRunNatively 仍断言 W5/W9 必须提示 Linux/WSL2；workflow 47996827525 的 Windows launcher syntax job 同样执行了该旧断言。该测试与 Windows 默认25课开放的新产品合同冲突，不代表原生25课实现失败。
+- Portable 47996827406 浏览器日志明确：GET /api/v1/tasks/w5.system-lab 返回200，但 POST /api/v1/tasks/w5.system-lab/start 返回409（预期200）。实际原因是测试没有明确隔离 staged diagnostic gate，普通浏览器进程与候选诊断进程边界不够明确。
+- 提交 6343c5a4d2cbcc40d95a7b44f15f890c99508a38 将 Foundation 旧测试替换为 NativeWindowsCoursesAreAvailableByDefault：Windows CLI list 必须列出 W5/W9 且不显示 Linux/WSL2 required；真实 start W5 必须成功创建 workspace；不预置 evidence/progress。
+- 提交 bdeed93e3da542a64b64664b861b3c96fb35f84f 在 Windows Portable 独立 Chromium 步骤显式删除所有 CPPAPPLAB_NATIVE_R1_* 环境变量，并在启动浏览器前断言没有诊断变量泄漏。候选迁移测试自身仍在隔离 Python 子进程环境中设置 CPPAPPLAB_NATIVE_R1_DIAGNOSTIC_GATE=1，阶段性5→25测试结束后删除该变量并启动默认25课 EXE 验证 health/native_course_count、任务目录 execution_available、W9 21/21与 resume。
+- 正式产品逻辑：src/learning.cpp 与 web/server/cppapplab_web.py 默认开放 Windows 25课；只有显式诊断门禁才启用旧 staged gate。Linux 分支未改。普通启动不需要任何候选变量。
+- 上一轮 HEAD 37bb224 的原生探针与双 Ubuntu W5 回归通过；Windows Foundation/Portable/主 CI 因旧门禁断言和浏览器 409 失败。修复后 HEAD bdeed93f 尚未返回新 CI 运行记录，不将旧绿色结果冒充新提交通过。
+- 下一步必须以 bdeed93f 新 HEAD 验证 Windows Foundation、Windows Portable 两工具链与浏览器、原生探针、Linux 22.04/24.04、主 CI、format/clang-tidy、ASan/UBSan及 dry-run 资产。全部通过后，才准备发布审批；PR 仍 Draft，不合并、不发布。
+- W8 generation-ID OS SOCKET 数值复用仍属明确平台差异；W9 Windows NPFS 拒绝及2秒有界断言与 Linux mkfifo 语义映射而非机制相同。两项风险保持披露，不伪造等价性。Linux RC.2 与 main 保持冻结。

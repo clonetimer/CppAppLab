@@ -238,7 +238,7 @@ async function main(candidate = false) {
     await page.locator('.task-link[data-task-id="w5.system-lab"]').click();
     await page.waitForFunction(() =>
       document.querySelector("#task-breadcrumb")?.textContent === "w5.system-lab");
-    const opened = await page.evaluate(async () => {
+    const lockedBeforePrerequisite = await page.evaluate(async () => {
       const { csrf_token } = await (await fetch("/api/v1/session")).json();
       const response = await fetch("/api/v1/tasks/w5.system-lab/start", {
         method: "POST",
@@ -247,12 +247,13 @@ async function main(candidate = false) {
       });
       return { status: response.status, body: await response.json() };
     });
-    assert.equal(opened.status, 200, opened);
-    assert.equal(opened.body.workspace_ready, true, opened);
-    assert.equal(opened.body.resumed, false, opened);
-    assert.equal(await page.locator("#build-button").isDisabled(), false);
-    assert.equal(await page.locator("#run-button").isDisabled(), false);
-    assert.equal(await page.locator("#check-button").isDisabled(), false);
+    // Native Windows execution is available, but pedagogical progression is
+    // still enforced: W5 cannot start until W4 has a current passing result.
+    assert.equal(lockedBeforePrerequisite.status, 409, lockedBeforePrerequisite);
+    assert.match(JSON.stringify(lockedBeforePrerequisite.body), /w4\.quality-gate|locked/i);
+    assert.equal(await page.locator("#build-button").isDisabled(), true);
+    assert.equal(await page.locator("#run-button").isDisabled(), true);
+    assert.equal(await page.locator("#check-button").isDisabled(), true);
     const rejected = await page.evaluate(async () => {
       const { csrf_token } = await (await fetch("/api/v1/session")).json();
       const headers = { "Content-Type": "application/json", "X-CppAppLab-Token": csrf_token };

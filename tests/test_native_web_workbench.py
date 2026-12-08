@@ -23,6 +23,10 @@ def verify(root: Path, binary: Path) -> None:
         home = base / "用户 配置"
         home.mkdir()
         env = os.environ.copy()
+        # This legacy integration test intentionally verifies the staged
+        # 5-course migration boundary. Keep it isolated from the ordinary
+        # product default (25 native Windows lessons).
+        env["CPPAPPLAB_NATIVE_R1_DIAGNOSTIC_GATE"] = "1"
         env.update(USERPROFILE=str(home), CPPAPPLAB_STATE_DIR=str(base / "学习记录"),
                    CPPAPPLAB_NATIVE_BUILD_ROOT=str(base / "cache"))
         for key in ("CPPAPPLAB_DATA_DIR", "CPPAPPLAB_LAUNCH_COMMAND"):

@@ -372,17 +372,19 @@ TEST(NativeLearningWorkflow, NativeWindowsCoursesAreAvailableByDefault) {
         EXPECT_EQ(output.find("Linux/WSL2 required"), std::string::npos);
     }
     const auto path = profile.home / "native-w5";
-    std::string start_output;
+    std::string start_error;
     int start_result = -1;
     {
-        StdoutCapture capture;
+        std::ostringstream error_stream;
+        auto* previous_error = std::cerr.rdbuf(error_stream.rdbuf());
         start_result = invoke({"cppapplab", "start", "w5.system-lab", path.u8string()});
-        start_output = capture.str();
+        std::cerr.rdbuf(previous_error);
+        start_error = error_stream.str();
     }
     // Native availability is distinct from pedagogical prerequisite unlock:
     // W5 is executable on Windows, but must remain locked until W4 passes.
     EXPECT_EQ(start_result, 2);
-    EXPECT_NE(start_output.find("Task is locked"), std::string::npos);
+    EXPECT_NE(start_error.find("Task is locked"), std::string::npos);
     EXPECT_FALSE(fs::exists(path));
     const auto* task = cppapplab::find_task("w5.system-lab");
     ASSERT_NE(task, nullptr);

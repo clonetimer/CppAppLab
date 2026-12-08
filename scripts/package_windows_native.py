@@ -188,14 +188,18 @@ def package(root: Path, binary: Path, msys: Path, python_zip: Path, out: Path,
         "acquisition_report_sha256": digest(acquisition_report),
         "toolchain_target": target,
         "toolchain_packages": [],
-        "formal_task_ids": ["w1.hello-world", "w1.calculator", "w2.todo-cli",
-                            "w3.task-manager", "w4.quality-gate"],
-        "limits": ["No public redistribution approval yet.",
-                   "W5-W9 need Linux/WSL2.",
-                   "W2-W4 real file-symlink checks need Developer Mode or existing privilege.",
-                   "Native independent classic knowledge experiments are read-only.",
-                   "Actual WSL2 handoff, ordinary-user/offline target validation remain pending.",
-                   "Target-machine/human assessment not run."],
+        "formal_task_ids": [
+            line.split("\\t", 1)[0]
+            for line in (root / "course/tasks.tsv").read_text(encoding="utf-8").splitlines()
+            if line and not line.startswith("#")
+        ],
+        "limits": [
+            "W2-W4 real file-symlink checks may require Windows Developer Mode or an existing privilege.",
+            "Native independent classic knowledge experiments are read-only.",
+            "Optional WSL2 handoff has not been validated; the native 25-course Windows path does not require WSL2.",
+            "Owner-confirmed source provenance review covers W1-W8; W9 was added in Windows Native R1 and is outside that earlier source-review scope.",
+            "Ordinary-user Windows 10/11 target-machine validation and human learning assessment have not been performed."
+        ],
     }
     archive = Archive(archive_path)
     try:

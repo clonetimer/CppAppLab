@@ -255,7 +255,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'cppapplab-release-dry-run'
-          python scripts/prepare_lean_release.py --candidate-dir (Join-Path $env:RUNNER_TEMP 'cppapplab-lean-package') --repo-root . --aux-evidence-dir (Join-Path $env:RUNNER_TEMP 'cppapplab-native-package') --source-exchange-dir (Join-Path $env:RUNNER_TEMP 'cppapplab-ci-source-exchange') --source-commit $env:SOURCE_SHA --tag v0.1.0-rc.1 --run-id $env:RUN_ID --run-url $env:RUN_URL --output-dir $out
+          python scripts/prepare_lean_release.py --candidate-dir (Join-Path $env:RUNNER_TEMP 'cppapplab-lean-package') --repo-root . --aux-evidence-dir (Join-Path $env:RUNNER_TEMP 'cppapplab-native-package') --source-exchange-dir (Join-Path $env:RUNNER_TEMP 'cppapplab-ci-source-exchange') --source-commit $env:SOURCE_SHA --tag v0.1.0-rc.3 --run-id $env:RUN_ID --run-url $env:RUN_URL --output-dir $out
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload verified release dry-run assets (not public)
         uses: actions/upload-artifact@v4

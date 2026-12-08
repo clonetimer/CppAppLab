@@ -91,7 +91,7 @@ def package(root: Path, full: Path, prefix: Path, out: Path) -> Path:
             full_candidate_sha256=expected_sha,
             limits=[
                 item for item in original["limits"]
-                if item not in {"No public redistribution approval yet.", "W5-W9 need Linux/WSL2."}
+                if not item.startswith("No public redistribution approval yet") and item != "W5-W9 need Linux/WSL2."
             ] + [
                 "External Python and UCRT64 required; no compiler or Python distribution included.",
                 "Owner-confirmed AI-generated source provenance review covers W1-W8 only; W9 was added in Windows Native R1 and is outside that earlier source-review scope.",

@@ -359,7 +359,7 @@ TEST(NativeLearningWorkflow, LessonAndHintsReadFromUnicodeWorkspace) {
     EXPECT_FALSE(hint.empty());
 }
 
-TEST(NativeLearningWorkflow, LinuxTasksRemainVisibleButCannotRunNatively) {
+TEST(NativeLearningWorkflow, NativeWindowsCoursesAreAvailableByDefault) {
     Scratch scratch;
     IsolatedProfile profile(scratch.root());
     EXPECT_EQ(cppapplab::task_catalog().size(), 25U);
@@ -369,22 +369,17 @@ TEST(NativeLearningWorkflow, LinuxTasksRemainVisibleButCannotRunNatively) {
         const auto output = capture.str();
         EXPECT_NE(output.find("w5.system-lab"), std::string::npos);
         EXPECT_NE(output.find("w9.http-fuzzing"), std::string::npos);
-        EXPECT_NE(output.find("Linux/WSL2 required"), std::string::npos);
+        EXPECT_EQ(output.find("Linux/WSL2 required"), std::string::npos);
     }
-    const auto path = profile.home / "linux-only";
-    EXPECT_EQ(invoke({"cppapplab", "start", "w5.system-lab", path.u8string()}), 2);
-    EXPECT_EQ(invoke({"cppapplab", "learn", "w5.system-lab"}), 2);
-    EXPECT_FALSE(fs::exists(path));
-
-    // Simulate an already-existing Linux-only workspace without granting progress.
+    const auto path = profile.home / "native-w5";
+    {
+        StdoutCapture capture;
+        ASSERT_EQ(invoke({"cppapplab", "start", "w5.system-lab", path.u8string()}), 0);
+    }
+    EXPECT_TRUE(fs::exists(path / ".cppapplab-workspace"));
     const auto* task = cppapplab::find_task("w5.system-lab");
     ASSERT_NE(task, nullptr);
-    const auto workspace = cppapplab::create_workspace(*task, path);
-    for (const std::string command : {"build", "run", "check", "app-build"}) {
-        EXPECT_EQ(invoke({"cppapplab", command, workspace.root.u8string()}), 2);
-    }
-    EXPECT_EQ(invoke({"cppapplab", "app-run", workspace.root.u8string(), "list"}), 2);
-    EXPECT_FALSE(cppapplab::read_evidence(workspace.root).has_value());
+    EXPECT_FALSE(cppapplab::read_evidence(path).has_value());
     EXPECT_FALSE(cppapplab::read_progress(task->id).has_value());
 }
 

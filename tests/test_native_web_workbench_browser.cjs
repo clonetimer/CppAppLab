@@ -233,18 +233,26 @@ async function main(candidate = false) {
       assert.deepEqual(errors, []);
       return;
     }
-    assert.match(await page.locator("#progress-summary").innerText(), /0 \/ 5/);
-    assert.equal(await page.locator('.task-link[data-state="LINUX/WSL2 REQUIRED"]').count(), 20);
+    assert.match(await page.locator("#progress-summary").innerText(), /0 \/ 25/);
+    assert.equal(await page.locator('.task-link[data-state="LINUX/WSL2 REQUIRED"]').count(), 0);
     await page.locator('.task-link[data-task-id="w5.system-lab"]').click();
     await page.waitForFunction(() =>
-      document.querySelector("#task-breadcrumb")?.textContent === "w5.system-lab" &&
-      document.querySelector("#task-state")?.textContent.includes("WSL2"));
-    // F2 enables only the explicit handoff, never native Linux-course execution.
-    await page.waitForFunction(() => !document.querySelector("#start-button").disabled);
-    assert.match(await page.locator("#start-button").innerText(), /进入 WSL2/);
-    assert.equal(await page.locator("#build-button").isDisabled(), true);
-    assert.equal(await page.locator("#run-button").isDisabled(), true);
-    assert.equal(await page.locator("#check-button").isDisabled(), true);
+      document.querySelector("#task-breadcrumb")?.textContent === "w5.system-lab");
+    const opened = await page.evaluate(async () => {
+      const { csrf_token } = await (await fetch("/api/v1/session")).json();
+      const response = await fetch("/api/v1/tasks/w5.system-lab/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CppAppLab-Token": csrf_token },
+        body: "{}"
+      });
+      return { status: response.status, body: await response.json() };
+    });
+    assert.equal(opened.status, 200, opened);
+    assert.equal(opened.body.workspace_ready, true, opened);
+    assert.equal(opened.body.resumed, false, opened);
+    assert.equal(await page.locator("#build-button").isDisabled(), false);
+    assert.equal(await page.locator("#run-button").isDisabled(), false);
+    assert.equal(await page.locator("#check-button").isDisabled(), false);
     const rejected = await page.evaluate(async () => {
       const { csrf_token } = await (await fetch("/api/v1/session")).json();
       const headers = { "Content-Type": "application/json", "X-CppAppLab-Token": csrf_token };
@@ -252,13 +260,12 @@ async function main(candidate = false) {
         method: "POST", headers, body: JSON.stringify(body)
       })).status;
       return [
-        await attempt("/api/v1/tasks/w5.system-lab/start", {}),
         await attempt("/api/v1/tasks/w5.system-lab/handoff", { command: "anything" }),
         await attempt("/api/v1/tasks/w1.hello-world/handoff", {})
       ];
     });
-    assert.deepEqual(rejected, [409, 400, 409]);
-    await page.screenshot({ path: path.join(ARTIFACTS, "windows-linux-required.png") });
+    assert.deepEqual(rejected, [400, 409]);
+    await page.screenshot({ path: path.join(ARTIFACTS, "windows-native-25-default.png") });
 
     await page.locator('.task-link[data-task-id="w1.hello-world"]').click();
     await page.waitForFunction(() =>

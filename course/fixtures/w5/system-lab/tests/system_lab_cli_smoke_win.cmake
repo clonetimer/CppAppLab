@@ -1,0 +1,10 @@
+execute_process(COMMAND "${APP}" "${CHILD}" stdout "W5 process smoke"
+    RESULT_VARIABLE status OUTPUT_VARIABLE output TIMEOUT 5)
+string(STRIP "${output}" output)
+if(NOT status EQUAL 0 OR NOT output STREQUAL "W5 process smoke")
+    message(FATAL_ERROR "W5 Windows stdout smoke failed: ${status}: ${output}")
+endif()
+execute_process(COMMAND "${APP}" "${CHILD}" exit 6 RESULT_VARIABLE status TIMEOUT 5)
+if(NOT status EQUAL 6)
+    message(FATAL_ERROR "W5 Windows exit-status smoke failed: ${status}")
+endif()

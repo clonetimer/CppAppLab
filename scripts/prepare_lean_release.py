@@ -55,6 +55,14 @@ def verify_candidate(candidate_dir: Path, source_commit: str):
             raise RuntimeError("Candidate package is not bound to the expected main commit")
         if manifest.get("profile") != "external-toolchain":
             raise RuntimeError("Unexpected learner package profile")
+        catalog = package.read("course/tasks.tsv").decode("utf-8")
+        expected_task_ids = [
+            line.split("\t", 1)[0]
+            for line in catalog.splitlines()
+            if line and not line.startswith("#")
+        ]
+        if len(expected_task_ids) != 25 or manifest.get("formal_task_ids") != expected_task_ids:
+            raise RuntimeError("Release package manifest does not bind the exact 25-course catalog.")
         if manifest.get("status") != "CI_CANDIDATE_NOT_PUBLIC_RELEASE":
             raise RuntimeError("Input is not the expected CI candidate")
         entries = package.namelist()
@@ -122,9 +130,10 @@ def verify_candidate(candidate_dir: Path, source_commit: str):
     for marker in required_markers:
         if marker not in teaching:
             raise RuntimeError("Teaching acceptance evidence missing: " + marker)
-    if "PASS: extracted root EXE browser" not in browser_path.read_text(encoding="utf-8"):
-        raise RuntimeError("Extracted root EXE browser acceptance missing")
-    for image in ("windows-native-w1-pass.png", "windows-linux-required.png",
+    browser_evidence = browser_path.read_text(encoding="utf-8")
+    if "PASS: R1 extracted root EXE browser 25/25, 617/617" not in browser_evidence:
+        raise RuntimeError("Extracted root EXE 25/25 and 617/617 browser acceptance missing")
+    for image in ("windows-native-w1-pass.png", "windows-native-25-default.png",
                   "windows-source-export.png"):
         if not (candidate_dir / "browser" / image).is_file():
             raise RuntimeError("Missing browser evidence screenshot: " + image)
@@ -237,7 +246,7 @@ def prepare(args: argparse.Namespace) -> None:
             },
         },
         "validation": {
-            "windows_native_courses": "101/101",
+            "windows_native_courses": "25/25; 617/617",
             "modern_cpp20_cpp23_experiments": "20/20",
             "modern_editable_projects": "15/15",
             "native_http_contracts": "101/101",

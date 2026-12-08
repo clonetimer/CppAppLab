@@ -11,7 +11,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: cppapplab-lean-prerelease-v0.1.0-rc.1
+  group: cppapplab-lean-prerelease-v0.1.0-rc.3
   cancel-in-progress: false
 
 jobs:
@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 30
     env:
       SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
-      RELEASE_TAG: v0.1.0-rc.1
+      RELEASE_TAG: v0.1.0-rc.3
     steps:
       - name: Check out the exact main commit that built the candidate
         uses: actions/checkout@v4
@@ -118,7 +118,7 @@ jobs:
                   "",
                   "- Native CppAppLab.exe launcher and teaching engine.",
                   "- Requires external 64-bit Python 3.12+ and MSYS2 UCRT64.",
-                  "- Windows native courses 101/101, modern experiments 20/20, modern projects 15/15, native HTTP contracts 101/101.",
+                  "- Windows native courses 25/25 and 617/617 formal course contracts; modern experiments 20/20; editable modern projects 15/15; native HTTP contracts 101/101.",
                   "- Extracted EXE Chromium edit/save/build/run/check and next-course unlock: PASS.",
                   "- Ubuntu 22.04 and 24.04 source exchange: PASS.",
                   "",

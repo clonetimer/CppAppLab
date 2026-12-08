@@ -1,13 +1,11 @@
+#include "../../http_test_socket.hpp"
 #include "http_server.hpp"
 
 #include <gtest/gtest.h>
 
-#include <arpa/inet.h>
+#ifndef _WIN32
 #include <fcntl.h>
-#include <cerrno>
-#include <sys/socket.h>
-#include <sys/time.h>
-#include <unistd.h>
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -88,36 +86,38 @@ class TestServer {
 class TestClient {
    public:
     explicit TestClient(std::uint16_t port) {
-        fd_ = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
-        if (fd_ < 0)
+        fd_ = http_test_socket::open_stream();
+        if (fd_ == http_test_socket::invalid)
             throw std::runtime_error("socket failed");
-        timeval timeout{};
-        timeout.tv_sec = 4;
-        (void)::setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+        if (!http_test_socket::set_receive_timeout(fd_)) {
+            http_test_socket::close(fd_);
+            fd_ = http_test_socket::invalid;
+            throw std::runtime_error("setsockopt receive timeout failed");
+        }
         sockaddr_in address{};
         address.sin_family = AF_INET;
         address.sin_port = htons(port);
         (void)::inet_pton(AF_INET, "127.0.0.1", &address.sin_addr);
         if (::connect(fd_, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) < 0) {
-            ::close(fd_);
-            fd_ = -1;
+            http_test_socket::close(fd_);
+            fd_ = http_test_socket::invalid;
             throw std::runtime_error("connect failed");
         }
     }
     TestClient(const TestClient&) = delete;
     TestClient& operator=(const TestClient&) = delete;
     ~TestClient() {
-        if (fd_ >= 0)
-            (void)::close(fd_);
+        if (fd_ != http_test_socket::invalid)
+            (void)http_test_socket::close(fd_);
     }
     bool send_all(const std::string& bytes) const {
         std::size_t offset = 0U;
         while (offset < bytes.size()) {
-            const ssize_t sent =
-                ::send(fd_, bytes.data() + offset, bytes.size() - offset, MSG_NOSIGNAL);
+            const auto sent =
+                http_test_socket::send(fd_, bytes.data() + offset, bytes.size() - offset);
             if (sent > 0)
                 offset += static_cast<std::size_t>(sent);
-            else if (sent < 0 && errno == EINTR)
+            else if (sent < 0 && http_test_socket::interrupted())
                 continue;
             else
                 return false;
@@ -125,26 +125,25 @@ class TestClient {
         return true;
     }
     void shutdown_write() const {
-        (void)::shutdown(fd_, SHUT_WR);
+        http_test_socket::shutdown_write(fd_);
     }
     void close_with_reset() {
-        if (fd_ >= 0) {
-            linger reset{1, 0};
-            (void)::setsockopt(fd_, SOL_SOCKET, SO_LINGER, &reset, sizeof(reset));
-            (void)::close(fd_);
-            fd_ = -1;
+        if (fd_ != http_test_socket::invalid) {
+            http_test_socket::reset_on_close(fd_);
+            (void)http_test_socket::close(fd_);
+            fd_ = http_test_socket::invalid;
         }
     }
     std::string read_all() const {
         std::string result;
         char buffer[8192];
         for (;;) {
-            const ssize_t received = ::recv(fd_, buffer, sizeof(buffer), 0);
+            const auto received = http_test_socket::receive(fd_, buffer, sizeof(buffer));
             if (received > 0)
                 result.append(buffer, static_cast<std::size_t>(received));
-            else if (received < 0 && errno == EINTR)
+            else if (received < 0 && http_test_socket::interrupted())
                 continue;
-            else if (received < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+            else if (received < 0 && http_test_socket::timed_out())
                 throw std::runtime_error("timed out waiting for HTTP response");
             else
                 break;
@@ -152,14 +151,14 @@ class TestClient {
         return result;
     }
     void close_now() {
-        if (fd_ >= 0) {
-            (void)::close(fd_);
-            fd_ = -1;
+        if (fd_ != http_test_socket::invalid) {
+            (void)http_test_socket::close(fd_);
+            fd_ = http_test_socket::invalid;
         }
     }
 
    private:
-    int fd_{-1};
+    http_test_socket::Socket fd_{http_test_socket::invalid};
 };
 
 std::string request(const std::string& method, const std::string& target,
@@ -385,9 +384,14 @@ TEST(HttpServerAcceptanceTest, RejectsStaleWorkerCompletionAfterDisconnect) {
     old_client.close_with_reset();
     std::this_thread::sleep_for(100ms);
 
-    // Reserve the old client-side fd so accept4 reuses the server-side fd number.
+    // Reserve a real native socket on Windows; retain Linux's fd reuse setup.
+#ifdef _WIN32
+    const http_test_socket::Reservation reservation;
+    ASSERT_TRUE(reservation.valid());
+#else
     const int reserved_fd = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
     ASSERT_GE(reserved_fd, 0);
+#endif
     TestClient replacement(server.port());
     ASSERT_TRUE(replacement.send_all("GET /hel"));
     std::this_thread::sleep_for(100ms);
@@ -403,7 +407,9 @@ TEST(HttpServerAcceptanceTest, RejectsStaleWorkerCompletionAfterDisconnect) {
         replacement.send_all("lo HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
     const auto response = replacement.read_all();
     EXPECT_EQ(body_of(response), "Hello from C++ HTTP Server!\n");
+#ifndef _WIN32
     (void)::close(reserved_fd);
+#endif
 }
 
 TEST(HttpServerAcceptanceTest, HandlesFragmentedRequestBody) {

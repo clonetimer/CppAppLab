@@ -63,6 +63,9 @@ target_include_directories(http_connection_guards_core PUBLIC
 )
 target_compile_options(http_connection_guards_core PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Werror)
 target_link_libraries(http_connection_guards_core PUBLIC Threads::Threads)
+if(WIN32)
+    target_link_libraries(http_connection_guards_core PUBLIC ws2_32)
+endif()
 
 add_executable(http_connection_guards_acceptance_tests tests/http_connection_guards_acceptance_test.cpp)
 target_link_libraries(http_connection_guards_acceptance_tests PRIVATE

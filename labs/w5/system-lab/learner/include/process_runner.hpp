@@ -12,6 +12,7 @@ struct ProcessResult {
     bool signaled{false};
     int signal_number{0};
     std::string output;
+    bool timed_out{false};  // Windows has no POSIX signal status.
 };
 
 [[nodiscard]] ProcessResult run_process(const std::vector<std::string>& arguments,

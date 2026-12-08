@@ -11,7 +11,14 @@
 #include <system_error>
 #include <utility>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <sys/stat.h>
+#endif
 
 using namespace cppapplab::http;
 
@@ -57,6 +64,46 @@ class TemporaryTree {
     std::filesystem::path base_;
     std::filesystem::path root_;
 };
+
+// MinGW libstdc++ may report ENOSYS for filesystem symlink creation.
+void create_fixture_symlink(const std::filesystem::path& target,
+                            const std::filesystem::path& link, bool directory) {
+#ifdef _WIN32
+    const DWORD kind = directory ? SYMBOLIC_LINK_FLAG_DIRECTORY : 0U;
+    // SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE (Windows 10 version 1703+).
+    constexpr DWORD allow_unprivileged = 0x2U;
+    if (!::CreateSymbolicLinkW(link.c_str(), target.c_str(), kind | allow_unprivileged)) {
+        const DWORD error = ::GetLastError();
+        // Retry only if the optional flag is unsupported; never skip on privilege errors.
+        if (error != ERROR_INVALID_PARAMETER) {
+            throw std::system_error(static_cast<int>(error), std::system_category(),
+                                    "CreateSymbolicLinkW fixture");
+        }
+        if (!::CreateSymbolicLinkW(link.c_str(), target.c_str(), kind)) {
+            throw std::system_error(static_cast<int>(::GetLastError()), std::system_category(),
+                                    "CreateSymbolicLinkW fixture");
+        }
+    }
+    WIN32_FIND_DATAW data{};
+    const HANDLE found = ::FindFirstFileW(link.c_str(), &data);
+    if (found == INVALID_HANDLE_VALUE) {
+        throw std::system_error(static_cast<int>(::GetLastError()), std::system_category(),
+                                "inspect fixture symbolic link");
+    }
+    (void)::FindClose(found);
+    if ((data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0 ||
+        data.dwReserved0 != IO_REPARSE_TAG_SYMLINK ||
+        ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) != directory) {
+        throw std::runtime_error("fixture is not the requested native symbolic link");
+    }
+#else
+    if (directory) {
+        std::filesystem::create_directory_symlink(target, link);
+    } else {
+        std::filesystem::create_symlink(target, link);
+    }
+#endif
+}
 
 [[nodiscard]] HttpRequest make_request(std::string method, std::string target) {
     HttpRequest request;
@@ -236,7 +283,7 @@ TEST(SecureStaticRootAcceptanceTest, RejectsFinalComponentSymlink) {
         std::ofstream output(outside);
         output << "outside";
     }
-    std::filesystem::create_symlink(outside, tree.root() / "link.txt");
+    create_fixture_symlink(outside, tree.root() / "link.txt", false);
     const HttpResponse response =
         StaticFileHandler(tree.root()).handle(make_request("GET", "/link.txt"));
     EXPECT_EQ(response.status_code, 404);
@@ -250,18 +297,49 @@ TEST(SecureStaticRootAcceptanceTest, RejectsIntermediateDirectorySymlink) {
         std::ofstream output(outside / "secret.txt");
         output << "outside";
     }
-    std::filesystem::create_directory_symlink(outside, tree.root() / "escape");
+    create_fixture_symlink(outside, tree.root() / "escape", true);
     const HttpResponse response =
         StaticFileHandler(tree.root()).handle(make_request("GET", "/escape/secret.txt"));
     EXPECT_EQ(response.status_code, 404);
 }
 
+// Windows NPFS has no NTFS directory-entry FIFO; assert each native rejection is bounded.
 TEST(SecureStaticRootAcceptanceTest, RejectsFifoWithoutBlocking) {
     TemporaryTree tree;
+#ifdef _WIN32
+    // NPFS pipes cannot be created as entries in an NTFS directory. Exercise
+    // a real live pipe as a rejected document root, and ensure a request cannot
+    // resolve the pipe or a DOS device through the disk root.
+    const std::wstring pipe_name =
+        LR"(\\.\pipe\cppapplab-static-root-)" +
+        std::to_wstring(::GetCurrentProcessId()) + L"-" +
+        std::to_wstring(std::chrono::steady_clock::now().time_since_epoch().count());
+    const HANDLE pipe = ::CreateNamedPipeW(pipe_name.c_str(), PIPE_ACCESS_DUPLEX,
+                                           PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_NOWAIT,
+                                           1, 4096, 4096, 0, nullptr);
+    ASSERT_NE(pipe, INVALID_HANDLE_VALUE);
+    const auto close_pipe = [](void* handle) { (void)::CloseHandle(handle); };
+    const std::unique_ptr<void, decltype(close_pipe)> guard(pipe, close_pipe);
+    const auto pipe_root_started = std::chrono::steady_clock::now();
+    EXPECT_THROW((StaticFileHandler{std::filesystem::path(pipe_name)}), std::system_error);
+    EXPECT_LT(std::chrono::steady_clock::now() - pipe_root_started, std::chrono::seconds(2));
+    StaticFileHandler handler(tree.root());
+    const auto device_started = std::chrono::steady_clock::now();
+    EXPECT_EQ(handler.handle(make_request("GET", "/NUL")).status_code, 404);
+    EXPECT_EQ(handler.handle(make_request("GET", "/CON")).status_code, 404);
+    EXPECT_EQ(handler.handle(make_request("GET", "/pipe/" +
+                  std::filesystem::path(pipe_name).filename().string())).status_code, 404);
+    EXPECT_LT(std::chrono::steady_clock::now() - device_started, std::chrono::seconds(2));
+    // A real non-regular disk entry must also be rejected at the original path.
+    std::filesystem::create_directory(tree.root() / "events");
+#else
     const auto fifo = tree.root() / "events";
     ASSERT_EQ(::mkfifo(fifo.c_str(), 0600), 0);
+#endif
+    const auto request_started = std::chrono::steady_clock::now();
     const HttpResponse response =
         StaticFileHandler(tree.root()).handle(make_request("GET", "/events"));
+    EXPECT_LT(std::chrono::steady_clock::now() - request_started, std::chrono::seconds(2));
     EXPECT_EQ(response.status_code, 404);
 }
 
@@ -288,6 +366,10 @@ TEST(SecureStaticRootAcceptanceTest, KeepsRootDirectoryDescriptorAcrossRename) {
     StaticFileHandler handler(tree.root());
     const auto moved = tree.base() / "renamed-root";
     std::filesystem::rename(tree.root(), moved);
+#ifdef _WIN32
+    // A replacement directory at the old pathname must not change the pinned root.
+    tree.write("index.html", "replacement must not be served");
+#endif
 
     const HttpResponse response = handler.handle(make_request("GET", "/index.html"));
     EXPECT_EQ(response.status_code, 200);
@@ -311,7 +393,7 @@ TEST(SecureStaticRootAcceptanceTest, SharedHandlerCopyRetainsRootDescriptorLifet
 TEST(SecureStaticRootAcceptanceTest, RejectsSymlinkAsDocumentRoot) {
     TemporaryTree tree;
     const auto link = tree.base() / "root-link";
-    std::filesystem::create_directory_symlink(tree.root(), link);
+    create_fixture_symlink(tree.root(), link, true);
     EXPECT_THROW((StaticFileHandler{link}), std::system_error);
 }
 

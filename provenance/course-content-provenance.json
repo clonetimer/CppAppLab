@@ -25,7 +25,8 @@
     "derived_course_range": "W1-W8",
     "repository_reference": "course/README.md",
     "specific_lesson_reference": "course/lessons/w8/router.zh-CN.md",
-    "note": "The original Library Markdown file is not included in the lean package; the package contains the project's lesson cards, examples and acceptance materials derived from the owner-supplied AI-generated source."
+    "note": "The original Library Markdown file is not included in the lean package; the package contains the project's lesson cards, examples and acceptance materials derived from the owner-supplied AI-generated source.",
+    "w9_boundary": "W9 was added after the owner-confirmed W1-W8 source review and is outside that review scope; separate W9 content/provenance review is required."
   },
   "external_references": {
     "counted_urls": 119,
@@ -55,6 +56,6 @@
       "No long verbatim quotation blocks were identified; blockquote passages are short instructional emphasis/explanations. Code and shell commands are standard teaching examples.",
       "The source text contains no explicit author, copyright or license declaration."
     ],
-    "remaining": "This is an engineering provenance/content review, not legal advice or a legal opinion. If later review identifies a substantial third-party passage or unlicensed asset, replace/remove it or obtain permission before redistributing that material."
+    "remaining": "This is an engineering provenance/content review, not legal advice or a legal opinion. The recorded source review covers W1-W8 only; W9 added in Windows Native R1 is outside scope and requires separate review. If a substantial third-party passage or unlicensed asset is identified later, replace/remove it or obtain permission before redistributing that material."
   }
 }

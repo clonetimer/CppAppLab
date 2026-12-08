@@ -7,6 +7,9 @@
 #include <chrono>
 #include <string>
 #include <thread>
+#ifdef _WIN32
+#include "w5_test_child.hpp"
+#endif
 
 using namespace std::chrono_literals;
 using cppapplab::system_lab::BoundedQueue;
@@ -82,24 +85,45 @@ TEST(SystemLabLearnerTest, MultipleProducersDeliverEveryItemExactlyOnce) {
 }
 
 TEST(SystemLabLearnerTest, ProcessCapturesOutputAndExitCode) {
+#ifdef _WIN32
+    const auto result = run_process(w5_child({"stdout", "learner"}));
+#else
     const auto result = run_process({"/bin/echo", "learner"});
+#endif
     ASSERT_TRUE(result.exited);
     EXPECT_EQ(result.exit_code, 0);
     EXPECT_EQ(result.output, "learner\n");
 }
 
 TEST(SystemLabLearnerTest, ProcessDoesNotInterpretArgumentsThroughShell) {
+#ifdef _WIN32
+    const auto result = run_process(w5_child({"literal", "; touch /tmp/not-created"}));
+#else
     const auto result = run_process({"/usr/bin/printf", "%s", "; touch /tmp/not-created"});
+#endif
     EXPECT_EQ(result.output, "; touch /tmp/not-created");
 }
 
 TEST(SystemLabLearnerTest, ProcessTimeoutTerminatesChild) {
+#ifdef _WIN32
+    const auto result = run_process(w5_child({"sleep", "2000"}), 30ms);
+#else
     const auto result = run_process({"/bin/sleep", "2"}, 30ms);
+#endif
+#ifdef _WIN32
+    EXPECT_TRUE(result.timed_out);
+    EXPECT_FALSE(result.exited);
+#else
     EXPECT_TRUE(result.signaled);
+#endif
 }
 
 TEST(SystemLabLearnerTest, ProcessOutputIsBounded) {
+#ifdef _WIN32
+    const auto result = run_process(w5_child({"output", "10000"}), 2s, 64U);
+#else
     const auto result = run_process({"/usr/bin/seq", "1", "10000"}, 2s, 64U);
+#endif
     EXPECT_LE(result.output.size(), 64U);
     EXPECT_TRUE(result.exited);
 }

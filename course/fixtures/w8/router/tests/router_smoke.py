@@ -56,7 +56,7 @@ def main() -> int:
             + b"Connection: close\r\n\r\n"
             + hello_body
         )
-        require(hello_result.returncode == 0, f"hello route exit code: {hello_result.returncode}")
+        require(hello_result.returncode == 0, f"hello route exit code: {hello_result.returncode}; stdout={hello_result.stdout!r}; stderr={hello_result.stderr!r}")
         require(hello_result.stdout == expected_hello, f"hello response mismatch: {hello_result.stdout!r}")
 
         echo_body = b"A\x00B\nC"

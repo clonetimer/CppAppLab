@@ -1,12 +1,8 @@
+#include "../../http_test_socket.hpp"
 #include "http_server.hpp"
 
 #include <gtest/gtest.h>
 
-#include <arpa/inet.h>
-#include <cerrno>
-#include <sys/socket.h>
-#include <sys/time.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -76,22 +72,24 @@ class TestServer {
 class TestClient {
    public:
     explicit TestClient(std::uint16_t port) {
-        fd_ = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
-        if (fd_ < 0) {
+        fd_ = http_test_socket::open_stream();
+        if (fd_ == http_test_socket::invalid) {
             throw std::runtime_error("socket failed");
         }
 
-        timeval timeout{};
-        timeout.tv_sec = 4;
-        (void)::setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+        if (!http_test_socket::set_receive_timeout(fd_)) {
+            http_test_socket::close(fd_);
+            fd_ = http_test_socket::invalid;
+            throw std::runtime_error("setsockopt receive timeout failed");
+        }
 
         sockaddr_in address{};
         address.sin_family = AF_INET;
         address.sin_port = htons(port);
         (void)::inet_pton(AF_INET, "127.0.0.1", &address.sin_addr);
         if (::connect(fd_, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) < 0) {
-            (void)::close(fd_);
-            fd_ = -1;
+            (void)http_test_socket::close(fd_);
+            fd_ = http_test_socket::invalid;
             throw std::runtime_error("connect failed");
         }
     }
@@ -100,19 +98,19 @@ class TestClient {
     TestClient& operator=(const TestClient&) = delete;
 
     ~TestClient() {
-        if (fd_ >= 0) {
-            (void)::close(fd_);
+        if (fd_ != http_test_socket::invalid) {
+            (void)http_test_socket::close(fd_);
         }
     }
 
     [[nodiscard]] bool send_all(std::string_view bytes) const {
         std::size_t offset = 0U;
         while (offset < bytes.size()) {
-            const ssize_t sent =
-                ::send(fd_, bytes.data() + offset, bytes.size() - offset, MSG_NOSIGNAL);
+            const auto sent =
+                http_test_socket::send(fd_, bytes.data() + offset, bytes.size() - offset);
             if (sent > 0) {
                 offset += static_cast<std::size_t>(sent);
-            } else if (sent < 0 && errno == EINTR) {
+            } else if (sent < 0 && http_test_socket::interrupted()) {
                 continue;
             } else {
                 return false;
@@ -155,12 +153,12 @@ class TestClient {
         read_buffer_.clear();
         char buffer[4096];
         for (;;) {
-            const ssize_t received = ::recv(fd_, buffer, sizeof(buffer), 0);
+            const auto received = http_test_socket::receive(fd_, buffer, sizeof(buffer));
             if (received > 0) {
                 result.append(buffer, static_cast<std::size_t>(received));
-            } else if (received < 0 && errno == EINTR) {
+            } else if (received < 0 && http_test_socket::interrupted()) {
                 continue;
-            } else if (received < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            } else if (received < 0 && http_test_socket::timed_out()) {
                 throw std::runtime_error("timed out waiting for connection close");
             } else {
                 break;
@@ -173,22 +171,22 @@ class TestClient {
     void receive_more() {
         char buffer[4096];
         for (;;) {
-            const ssize_t received = ::recv(fd_, buffer, sizeof(buffer), 0);
+            const auto received = http_test_socket::receive(fd_, buffer, sizeof(buffer));
             if (received > 0) {
                 read_buffer_.append(buffer, static_cast<std::size_t>(received));
                 return;
             }
-            if (received < 0 && errno == EINTR) {
+            if (received < 0 && http_test_socket::interrupted()) {
                 continue;
             }
-            if (received < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            if (received < 0 && http_test_socket::timed_out()) {
                 throw std::runtime_error("timed out waiting for HTTP response bytes");
             }
             throw std::runtime_error("connection closed before a complete HTTP response");
         }
     }
 
-    int fd_{-1};
+    http_test_socket::Socket fd_{http_test_socket::invalid};
     std::string read_buffer_;
 };
 
@@ -260,6 +258,12 @@ TEST(HttpObservabilityAcceptanceTest, EmitsStructuredAccessLogAndResponseCounter
     EXPECT_NE(access_log.find("\"response_bytes\":"), std::string::npos);
     EXPECT_NE(access_log.find("\"connection\":\"close\""), std::string::npos);
 
+    // The access log is emitted before the reactor retires the closed socket.
+    // Wait for the observable connection counters rather than racing that transition.
+    wait_until([&] {
+        const HttpServerMetrics current = server.metrics();
+        return current.active_connections == 0U && current.closed_connections == 1U;
+    });
     const HttpServerMetrics metrics = server.metrics();
     EXPECT_EQ(metrics.accepted_connections, 1U);
     EXPECT_EQ(metrics.rejected_connections, 0U);
@@ -293,6 +297,14 @@ TEST(HttpObservabilityAcceptanceTest, TracksPersistentAndActiveConnectionGauges)
     const std::string second = client.read_response();
     EXPECT_NE(second.find("Connection: close\r\n"), std::string::npos);
     EXPECT_TRUE(client.read_until_eof().empty());
+    // TCP EOF is observable by the client as soon as the peer closes its socket;
+    // the reactor publishes the corresponding gauge update immediately after
+    // closesocket returns. Synchronize on the public metrics contract rather
+    // than sampling that cross-thread boundary in the same instruction window.
+    wait_until([&] {
+        const auto current = server.metrics();
+        return current.active_connections == 0U && current.closed_connections == 1U;
+    });
 
     metrics = server.metrics();
     EXPECT_EQ(metrics.active_connections, 0U);

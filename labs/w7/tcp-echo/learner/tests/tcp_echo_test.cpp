@@ -8,9 +8,7 @@
 #include <future>
 #include <stdexcept>
 #include <string>
-#include <sys/socket.h>
 #include <thread>
-#include <unistd.h>
 
 using namespace std::chrono_literals;
 
@@ -24,31 +22,33 @@ TEST(TcpEchoLearnerTest, ServerBindsAnEphemeralPort) {
 TEST(TcpEchoLearnerTest, EchoesOneClientPayload) {
     net::TcpEchoServer server(0U);
     auto finished = std::async(std::launch::async, [&] { server.serve_one(); });
-    const int client = net::connect_tcp("127.0.0.1", server.port());
+    const net::NativeSocket client = net::connect_tcp("127.0.0.1", server.port());
     const std::string message = "hello tcp";
     ASSERT_TRUE(net::send_all(client, message.data(), message.size()));
-    (void)::shutdown(client, SHUT_WR);
+    (void)net::shutdown_socket_send(client);
     std::string response;
     std::array<char, 64> buffer{};
     for (;;) {
-        const ssize_t count = ::recv(client, buffer.data(), buffer.size(), 0);
+        const auto count = net::receive_socket(client, buffer.data(), buffer.size());
         if (count <= 0) {
             break;
         }
         response.append(buffer.data(), static_cast<std::size_t>(count));
     }
-    ::close(client);
+    net::close_socket(client);
     EXPECT_EQ(response, message);
     EXPECT_EQ(finished.wait_for(1s), std::future_status::ready);
     finished.get();
 }
 
 TEST(TcpEchoLearnerTest, SendAllAcceptsAnEmptyPayload) {
-    int descriptors[2]{};
-    ASSERT_EQ(::socketpair(AF_UNIX, SOCK_STREAM, 0, descriptors), 0);
-    EXPECT_TRUE(net::send_all(descriptors[0], nullptr, 0U));
-    ::close(descriptors[0]);
-    ::close(descriptors[1]);
+    net::TcpEchoServer server(0U);
+    auto finished = std::async(std::launch::async, [&] { server.serve_one(); });
+    const auto client = net::connect_tcp("127.0.0.1", server.port());
+    EXPECT_TRUE(net::send_all(client, nullptr, 0U));
+    (void)net::shutdown_socket_send(client);
+    net::close_socket(client);
+    finished.get();
 }
 
 TEST(TcpEchoLearnerTest, RejectsInvalidBacklog) {
@@ -71,20 +71,20 @@ TEST(TcpEchoLearnerTest, ServerReportsBoundPort) {
 TEST(TcpEchoLearnerTest, EchoesBinaryPayload) {
     net::TcpEchoServer server(0U);
     auto finished = std::async(std::launch::async, [&] { server.serve_one(); });
-    const int client = net::connect_tcp("127.0.0.1", server.port());
+    const net::NativeSocket client = net::connect_tcp("127.0.0.1", server.port());
     const std::string message("A\0B\nC", 5U);
     ASSERT_TRUE(net::send_all(client, message.data(), message.size()));
-    (void)::shutdown(client, SHUT_WR);
+    (void)net::shutdown_socket_send(client);
     std::string response;
     char buffer[16]{};
     for (;;) {
-        const ssize_t count = ::recv(client, buffer, sizeof(buffer), 0);
+        const auto count = net::receive_socket(client, buffer, sizeof(buffer));
         if (count <= 0) {
             break;
         }
         response.append(buffer, static_cast<std::size_t>(count));
     }
-    ::close(client);
+    net::close_socket(client);
     EXPECT_EQ(response, message);
     finished.get();
 }
@@ -92,20 +92,20 @@ TEST(TcpEchoLearnerTest, EchoesBinaryPayload) {
 TEST(TcpEchoLearnerTest, EchoesLargePayload) {
     net::TcpEchoServer server(0U);
     auto finished = std::async(std::launch::async, [&] { server.serve_one(); });
-    const int client = net::connect_tcp("127.0.0.1", server.port());
+    const net::NativeSocket client = net::connect_tcp("127.0.0.1", server.port());
     const std::string message(128U * 1024U, 'x');
     ASSERT_TRUE(net::send_all(client, message.data(), message.size()));
-    (void)::shutdown(client, SHUT_WR);
+    (void)net::shutdown_socket_send(client);
     std::string response;
     char buffer[8192]{};
     for (;;) {
-        const ssize_t count = ::recv(client, buffer, sizeof(buffer), 0);
+        const auto count = net::receive_socket(client, buffer, sizeof(buffer));
         if (count <= 0) {
             break;
         }
         response.append(buffer, static_cast<std::size_t>(count));
     }
-    ::close(client);
+    net::close_socket(client);
     EXPECT_EQ(response, message);
     finished.get();
 }
@@ -113,11 +113,11 @@ TEST(TcpEchoLearnerTest, EchoesLargePayload) {
 TEST(TcpEchoLearnerTest, ServerClosesAcceptedClientOnPeerShutdown) {
     net::TcpEchoServer server(0U);
     auto finished = std::async(std::launch::async, [&] { server.serve_one(); });
-    const int client = net::connect_tcp("127.0.0.1", server.port());
-    (void)::shutdown(client, SHUT_WR);
+    const net::NativeSocket client = net::connect_tcp("127.0.0.1", server.port());
+    (void)net::shutdown_socket_send(client);
     char byte{};
-    EXPECT_EQ(::recv(client, &byte, 1U, 0), 0);
-    ::close(client);
+    EXPECT_EQ(net::receive_socket(client, &byte, 1U), 0);
+    net::close_socket(client);
     EXPECT_EQ(finished.wait_for(1s), std::future_status::ready);
     finished.get();
 }

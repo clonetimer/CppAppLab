@@ -109,6 +109,12 @@ jobs:
         shell: pwsh
         env:
           CPPAPPLAB_CI_EXCHANGE_OUTPUT: ${{ runner.temp }}/cppapplab-ci-source-exchange
+          CPPAPPLAB_CI_NATIVE_R1_W5: ${{ github.event.pull_request.number == 110 && '1' || '0' }}
+          CPPAPPLAB_CI_NATIVE_R1_W6: ${{ github.event.pull_request.number == 110 && '1' || '0' }}
+          CPPAPPLAB_CI_NATIVE_R1_W7_ECHO: ${{ github.event.pull_request.number == 110 && '1' || '0' }}
+          CPPAPPLAB_CI_NATIVE_R1_W7_CHAT: ${{ github.event.pull_request.number == 110 && '1' || '0' }}
+          CPPAPPLAB_CI_NATIVE_R1_W8_FOUNDATION: ${{ github.event.pull_request.number == 110 && '1' || '0' }}
+          CPPAPPLAB_CI_NATIVE_R1_W9: ${{ github.event.pull_request.number == 110 && '1' || '0' }}
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'cppapplab-native-package'
           $archives = @(Get-ChildItem -LiteralPath $out -Filter '*.zip' -File)
@@ -157,6 +163,12 @@ jobs:
         shell: pwsh
         env:
           MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+          CPPAPPLAB_CI_NATIVE_R1_W5: ${{ github.event.pull_request.number == 110 && '1' || '0' }}
+          CPPAPPLAB_CI_NATIVE_R1_W6: ${{ github.event.pull_request.number == 110 && '1' || '0' }}
+          CPPAPPLAB_CI_NATIVE_R1_W7_ECHO: ${{ github.event.pull_request.number == 110 && '1' || '0' }}
+          CPPAPPLAB_CI_NATIVE_R1_W7_CHAT: ${{ github.event.pull_request.number == 110 && '1' || '0' }}
+          CPPAPPLAB_CI_NATIVE_R1_W8_FOUNDATION: ${{ github.event.pull_request.number == 110 && '1' || '0' }}
+          CPPAPPLAB_CI_NATIVE_R1_W9: ${{ github.event.pull_request.number == 110 && '1' || '0' }}
         run: |
           $lean = Join-Path $env:RUNNER_TEMP 'cppapplab-lean-package'
           $archives = @(Get-ChildItem -LiteralPath $lean -Filter '*.zip' -File)
@@ -175,6 +187,7 @@ jobs:
         shell: pwsh
         env:
           MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+          CPPAPPLAB_CI_NATIVE_R1_BROWSER: ${{ github.event.pull_request.number == 110 && '1' || '0' }}
         run: |
           $lean = Join-Path $env:RUNNER_TEMP 'cppapplab-lean-package'
           $archives = @(Get-ChildItem -LiteralPath $lean -Filter '*.zip' -File)
@@ -187,6 +200,14 @@ jobs:
           $env:CPPAPPLAB_PYTHON = (Get-Command python.exe).Source
           $env:CPPAPPLAB_UCRT64_ROOT = Join-Path $env:MSYS2_LOCATION 'ucrt64'
           $env:CPPAPPLAB_BROWSER_ARTIFACT_DIR = Join-Path $lean 'browser'
+          # The browser acceptance must exercise the ordinary product default,
+          # never inherit the staged migration-only diagnostic gate.
+          Get-ChildItem Env: | Where-Object { $_.Name -like 'CPPAPPLAB_NATIVE_R1_*' } | ForEach-Object {
+            Remove-Item -LiteralPath ("Env:" + $_.Name)
+          }
+          if (Get-ChildItem Env: | Where-Object { $_.Name -like 'CPPAPPLAB_NATIVE_R1_*' }) {
+            throw 'A staged Windows diagnostic gate leaked into the default browser session.'
+          }
           node tests/test_native_web_workbench_browser.cjs 2>&1 | Tee-Object -FilePath (Join-Path $lean 'browser-acceptance.txt')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload verified lean CI candidate (not public release)
@@ -234,7 +255,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'cppapplab-release-dry-run'
-          python scripts/prepare_lean_release.py --candidate-dir (Join-Path $env:RUNNER_TEMP 'cppapplab-lean-package') --repo-root . --aux-evidence-dir (Join-Path $env:RUNNER_TEMP 'cppapplab-native-package') --source-exchange-dir (Join-Path $env:RUNNER_TEMP 'cppapplab-ci-source-exchange') --source-commit $env:SOURCE_SHA --tag v0.1.0-rc.1 --run-id $env:RUN_ID --run-url $env:RUN_URL --output-dir $out
+          python scripts/prepare_lean_release.py --candidate-dir (Join-Path $env:RUNNER_TEMP 'cppapplab-lean-package') --repo-root . --aux-evidence-dir (Join-Path $env:RUNNER_TEMP 'cppapplab-native-package') --source-exchange-dir (Join-Path $env:RUNNER_TEMP 'cppapplab-ci-source-exchange') --source-commit $env:SOURCE_SHA --tag v0.1.0-rc.3 --run-id $env:RUN_ID --run-url $env:RUN_URL --output-dir $out
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload verified release dry-run assets (not public)
         uses: actions/upload-artifact@v4

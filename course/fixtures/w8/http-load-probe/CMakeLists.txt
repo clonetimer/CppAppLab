@@ -66,6 +66,9 @@ target_include_directories(http_load_probe_core PUBLIC
 )
 target_compile_options(http_load_probe_core PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Werror)
 target_link_libraries(http_load_probe_core PUBLIC Threads::Threads)
+if(WIN32)
+    target_link_libraries(http_load_probe_core PUBLIC ws2_32)
+endif()
 
 add_executable(http_load_probe_acceptance_tests tests/http_load_probe_acceptance_test.cpp)
 target_link_libraries(http_load_probe_acceptance_tests PRIVATE

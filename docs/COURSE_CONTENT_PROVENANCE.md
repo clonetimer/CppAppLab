@@ -21,3 +21,8 @@ The source includes references to public technical documentation (GitHub, Clang,
 The owner statement, exact file hashes and review scope are recorded in `provenance/course-content-provenance.json`.
 
 This is an engineering provenance/content review, not legal advice or a legal opinion. If a substantial third-party passage or unlicensed asset is identified later, it must be replaced/removed or separately cleared before redistributing that material.
+
+
+## Scope boundary for Windows Native R1
+
+The owner-confirmed source-document provenance and content scan recorded above cover the W1–W8 course sequence only. W9 was added later as part of Windows Native R1 and is not covered by that earlier source-document review. The W9 lesson cards, examples and acceptance materials therefore require a separate content/provenance review before any claim that the existing W1–W8 review covers the complete 25-course catalog. This boundary is also recorded in the Windows package manifest. No legal clearance is implied.

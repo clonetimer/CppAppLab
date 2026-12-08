@@ -7,6 +7,7 @@ for learner operations. It is not a clean physical-machine/network-isolation tes
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -75,6 +76,107 @@ def verify_extract(archive: Path, destination: Path, *, external: bool = False) 
         assert "EXTERNAL_TOOLCHAIN" not in manifest["files"]
         print(f"[PASS] Extracted and verified {len(manifest['files'])} full portable package files.")
     return manifest
+
+
+def native_ipv4_listener_pids(port: int) -> set[int]:
+    """Read actual Windows TCP LISTEN rows; never infer absence from a timeout."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Row(ctypes.Structure):
+        _fields_ = [(name, wintypes.DWORD) for name in (
+            "state", "local_addr", "local_port", "remote_addr", "remote_port", "pid")]
+
+    class Table(ctypes.Structure):
+        _fields_ = [("count", wintypes.DWORD), ("rows", Row * 1)]
+
+    dll = ctypes.WinDLL("iphlpapi", use_last_error=True)
+    api = dll.GetExtendedTcpTable
+    api.argtypes = [wintypes.LPVOID, ctypes.POINTER(wintypes.DWORD), wintypes.BOOL,
+                    wintypes.ULONG, ctypes.c_int, wintypes.ULONG]
+    api.restype = wintypes.DWORD
+    size = wintypes.DWORD(0)
+    # TCP_TABLE_OWNER_PID_LISTENER = 3, AF_INET = 2.
+    result = api(None, ctypes.byref(size), False, socket.AF_INET, 3, 0)
+    if result != 122:  # ERROR_INSUFFICIENT_BUFFER
+        raise OSError(result, "GetExtendedTcpTable sizing failed")
+    for _ in range(8):
+        buffer = ctypes.create_string_buffer(size.value)
+        result = api(buffer, ctypes.byref(size), False, socket.AF_INET, 3, 0)
+        if result == 122:
+            continue
+        if result != 0:
+            raise OSError(result, "GetExtendedTcpTable failed")
+        count = wintypes.DWORD.from_buffer_copy(buffer).value
+        offset = Table.rows.offset
+        assert offset + count * ctypes.sizeof(Row) <= len(buffer), (count, len(buffer))
+        rows = (Row * count).from_buffer_copy(buffer, offset)
+        return {int(row.pid) for row in rows
+                if row.state == 2 and socket.ntohs(row.local_port & 0xffff) == port}
+    raise AssertionError("Windows TCP listener table kept growing")
+
+
+@contextmanager
+def track_native_listener(port: int, expected_app: Path):
+    """Capture the actual listening process handle before stopping the service."""
+    import ctypes
+    from ctypes import wintypes
+
+    owners = native_ipv4_listener_pids(port)
+    assert len(owners) == 1, (port, owners)
+    pid = next(iter(owners))
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    kernel.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION. A live HANDLE avoids PID reuse.
+    handle = kernel.OpenProcess(0x00101000, False, pid)
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        name = ctypes.create_unicode_buffer(32768)
+        length = wintypes.DWORD(len(name))
+        if not kernel.QueryFullProcessImageNameW(handle, 0, name, ctypes.byref(length)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        assert Path(name.value).resolve() == expected_app.resolve(), (pid, name.value, expected_app)
+        assert kernel.WaitForSingleObject(handle, 0) == 258, (pid, "listener not alive")
+        assert native_ipv4_listener_pids(port) == {pid}, (port, pid)
+        print(f"[R1] Observed native learner LISTEN port={port} pid={pid}", flush=True)
+
+        def assert_closed() -> None:
+            result = kernel.WaitForSingleObject(handle, 10000)
+            assert result == 0, (port, pid, "learner process did not exit", result)
+            deadline = time.monotonic() + 3
+            while True:
+                owners = native_ipv4_listener_pids(port)
+                if not owners:
+                    break
+                assert time.monotonic() < deadline, (port, "listener survived cleanup", owners)
+                time.sleep(0.05)
+            # A successful connection is always a failure, never retry it.
+            # Timeout alone is not closure evidence: require the signaled
+            # original process handle and absent LISTEN rows before AND after.
+            try:
+                connection = socket.create_connection(("127.0.0.1", port), timeout=3)
+            except (ConnectionRefusedError, TimeoutError) as exc:
+                assert not native_ipv4_listener_pids(port), (port, "listener reappeared")
+                assert kernel.WaitForSingleObject(handle, 0) == 0, (port, pid)
+                print(f"[R1] Native learner exited; no LISTEN port={port} pid={pid}; "
+                      f"connection={type(exc).__name__}", flush=True)
+            else:
+                connection.close()
+                raise AssertionError(f"Native learner port {port} accepted a connection after cleanup")
+
+        yield assert_closed
+    finally:
+        if not kernel.CloseHandle(handle):
+            raise ctypes.WinError(ctypes.get_last_error())
 
 
 def verify(archive: Path, external_prefix: Path | None = None,
@@ -153,7 +255,7 @@ def verify(archive: Path, external_prefix: Path | None = None,
         env.update(PATH=os.pathsep.join((str(system / "System32"), str(system))),
                    USERPROFILE=str(home), CPPAPPLAB_STATE_DIR=str(base / "学习记录"),
                    CPPAPPLAB_NATIVE_BUILD_ROOT=str(base / "cache"),
-                   CPPAPPLAB_NO_PAUSE="1")
+                   CPPAPPLAB_NO_PAUSE="1", CPPAPPLAB_NATIVE_R1_DIAGNOSTIC_GATE="1")
         # A hostile toolchain variable must not leak through the package launcher.
         env["CMAKE_PREFIX_PATH"] = str(base / "nonexistent-host-cmake")
         env["GCC_EXEC_PREFIX"] = str(base / "nonexistent-host-gcc")
@@ -228,7 +330,7 @@ def verify(archive: Path, external_prefix: Path | None = None,
                 assert response.status == status, (path, response.status, raw[:4000])
                 return json.loads(raw) if response.headers.get_content_type() == "application/json" else raw
 
-        def start(log):
+        def start(log, expected_native_count=5):
             nonlocal url
             with socket.socket() as reservation:
                 reservation.bind(("127.0.0.1", 0))
@@ -245,7 +347,7 @@ def verify(archive: Path, external_prefix: Path | None = None,
                         health = request("/api/v1/health")
                         if health["status"] == "ok":
                             assert health["execution_environment"] == "native-windows"
-                            assert health["native_course_count"] == 5 and health["task_count"] == 25
+                            assert health["native_course_count"] == expected_native_count and health["task_count"] == 25, (expected_native_count, health)
                             return process, port
                     except OSError:
                         pass
@@ -290,7 +392,7 @@ def verify(archive: Path, external_prefix: Path | None = None,
                 request("/api/v1/tasks/w5.system-lab/prerequisite-plan", status=409)
                 assert states()["w1.hello-world"] == "AVAILABLE"
                 catalog = request("/api/v1/tasks")["tasks"]
-                expected = dict(zip(manifest["formal_task_ids"], (1, 9, 19, 31, 41), strict=True))
+                expected = dict(zip(manifest["formal_task_ids"][:5], (1, 9, 19, 31, 41), strict=True))
                 total = 0
                 for task_id, count in expected.items():
                     assert states()[task_id] == "AVAILABLE", (task_id, states())
@@ -494,6 +596,539 @@ def verify(archive: Path, external_prefix: Path | None = None,
                     print("[PASS] Actual native HTTP source export fixture SHA-256: " + hashlib.sha256(data).hexdigest())
                 print(f"[PASS] {profile} ZIP native HTTP: 101/101 formal contracts, selected "
                       "compiler and GTest paths, native EXE and batch launch, owned shutdown, restart/resume/stale, port conflict.")
+
+                # R1 diagnostic only: keep the default five-course assertions and
+                # source exchange unchanged. Enable W5 in a separate process
+                # session, using the exact extracted package, never repo binaries.
+                if os.environ.get("CPPAPPLAB_CI_NATIVE_R1_W5") == "1":
+                    hello = "/api/v1/workspaces/w1.hello-world"
+                    request(hello + "/files/src/main.cpp", "PUT",
+                            {"content": '#include <iostream>\nint main(){std::cout<<"Hello, CppAppLab!\\n";}\n'})
+                    assert request(hello + "/check", "POST", {})["passed"]
+                    stop(proc)
+                    proc = None
+                    env["CPPAPPLAB_NATIVE_R1_W5_CANDIDATE"] = "1"
+                    proc, _ = start(log, expected_native_count=6)
+                    token = request("/api/v1/session")["csrf_token"]
+                    task_id = "w5.system-lab"
+                    assert states()[task_id] == "AVAILABLE", states()
+                    assert states()["w6.thread-pool"] == "LINUX/WSL2 REQUIRED"
+                    opened = request(f"/api/v1/tasks/{task_id}/start", "POST", {})
+                    assert opened["workspace_ready"] and not opened["resumed"], opened
+                    workspace = home / "cppapplab-work" / task_id
+                    assert (workspace / ".cppapplab-workspace").is_file()
+                    endpoint = f"/api/v1/workspaces/{task_id}"
+
+                    def w5_cli(*arguments):
+                        result = subprocess.run(
+                            [str(python), str(package / "start-native.py"), "--cli", *arguments],
+                            env=env, cwd=base, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            timeout=300, encoding="utf-8", errors="replace")
+                        print(result.stdout, flush=True)
+                        return result
+
+                    def w5_log():
+                        return (workspace / ".cppapplab/last-check.log").read_text(
+                            encoding="utf-8", errors="replace")
+
+                    red = w5_cli("check", str(workspace))
+                    assert red.returncode == 1 and "Result: FAIL" in red.stdout and "Acceptance: 0/31" in red.stdout, red.stdout
+                    assert "TODO(W5-TEST-" in w5_log(), w5_log()
+                    assert states()[task_id] == "NEEDS WORK", states()
+                    detail = request(f"/api/v1/tasks/{task_id}")
+                    reference = package / "labs/w5/system-lab/reference"
+                    fixture = package / "course/fixtures/w5/system-lab"
+                    for relative in detail["source_files"]:
+                        if relative.startswith("include/"):
+                            source = fixture / relative
+                        elif relative.startswith("tests/"):
+                            source = reference / "src" / Path(relative).name
+                        else:
+                            source = reference / relative
+                        saved = request(endpoint + "/files/" + relative, "PUT",
+                                        {"content": source.read_text(encoding="utf-8")})
+                        assert saved["saved"], saved
+                    result = request(endpoint + "/check", "POST", {})
+                    assert result["passed"] and "Acceptance: 31/31" in result["summary"], (result, w5_log())
+                    assert states()[task_id] == "PASSED", states()
+                    assert (workspace / ".cppapplab/evidence.txt").is_file()
+                    built = request(endpoint + "/app-build", "POST", {})
+                    assert built["success"], built
+                    demo = request(endpoint + "/app-run", "POST", {"action": "echo", "values": []})
+                    assert demo["success"] and not demo["records_evidence"], demo
+                    assert "CppAppLab W5 fixed process demo" in demo["output"], demo
+                    checked = w5_cli("check", str(workspace))
+                    assert checked.returncode == 0 and "Acceptance: 31/31" in checked.stdout, (checked.stdout, w5_log())
+                    stop(proc)
+                    proc = None
+                    proc, _ = start(log, expected_native_count=6)
+                    token = request("/api/v1/session")["csrf_token"]
+                    assert states()[task_id] == "PASSED", states()
+                    assert request(f"/api/v1/tasks/{task_id}/start", "POST", {})["resumed"]
+                    relative = "src/process_runner.cpp"
+                    original = (reference / relative).read_text(encoding="utf-8")
+                    request(endpoint + "/files/" + relative, "PUT",
+                            {"content": original + "\n// R1 stale acceptance probe\n"})
+                    assert states()[task_id] == "STALE", states()
+                    result = request(endpoint + "/check", "POST", {})
+                    assert result["passed"] and "Acceptance: 31/31" in result["summary"], (result, w5_log())
+                    stop(proc)
+                    proc = None
+                    # W6 is a separate diagnostic, enabled only after W5 passes.
+                    # Preserve both original candidate gating and default exchange.
+                    if os.environ.get("CPPAPPLAB_CI_NATIVE_R1_W6") == "1":
+                        env["CPPAPPLAB_NATIVE_R1_W6_CANDIDATE"] = "1"
+                        proc, _ = start(log, expected_native_count=7)
+                        token = request("/api/v1/session")["csrf_token"]
+                        w6_id = "w6.thread-pool"
+                        assert states()["w5.system-lab"] == "PASSED", states()
+                        assert states()[w6_id] == "AVAILABLE", states()
+                        assert states()["w7.tcp-echo"] == "LINUX/WSL2 REQUIRED", states()
+                        opened = request(f"/api/v1/tasks/{w6_id}/start", "POST", {})
+                        assert opened["workspace_ready"] and not opened["resumed"], opened
+                        w6_workspace = home / "cppapplab-work" / w6_id
+                        assert (w6_workspace / ".cppapplab-workspace").is_file()
+                        w6_endpoint = f"/api/v1/workspaces/{w6_id}"
+                        red = w5_cli("check", str(w6_workspace))
+                        assert red.returncode == 1 and "Result: FAIL" in red.stdout, red.stdout
+                        def w6_log():
+                            return (w6_workspace / ".cppapplab/last-check.log").read_text(
+                                encoding="utf-8", errors="replace")
+                        assert "TODO(W6-TEST-" in w6_log(), w6_log()
+                        assert states()[w6_id] == "NEEDS WORK", states()
+                        detail = request(f"/api/v1/tasks/{w6_id}")
+                        w6_reference = package / "labs/w6/thread-pool/reference"
+                        for relative in detail["source_files"]:
+                            source = (w6_reference / "src" / Path(relative).name
+                                      if relative.startswith("tests/") else w6_reference / relative)
+                            saved = request(w6_endpoint + "/files/" + relative, "PUT",
+                                            {"content": source.read_text(encoding="utf-8")})
+                            assert saved["saved"], saved
+                        result = request(w6_endpoint + "/check", "POST", {})
+                        assert result["passed"] and "Acceptance: 34/34" in result["summary"], (result, w6_log())
+                        assert states()[w6_id] == "PASSED", states()
+                        assert (w6_workspace / ".cppapplab/evidence.txt").is_file()
+                        built = request(w6_endpoint + "/app-build", "POST", {})
+                        assert built["success"], built
+                        demo = request(w6_endpoint + "/app-run", "POST", {"action": "demo", "values": []})
+                        assert demo["success"] and not demo["records_evidence"], demo
+                        assert "CppAppLab W6" in demo["output"] and "42" in demo["output"], demo
+                        checked = w5_cli("check", str(w6_workspace))
+                        assert checked.returncode == 0 and "Acceptance: 34/34" in checked.stdout, (checked.stdout, w6_log())
+                        stop(proc)
+                        proc = None
+                        proc, _ = start(log, expected_native_count=7)
+                        token = request("/api/v1/session")["csrf_token"]
+                        assert states()[w6_id] == "PASSED", states()
+                        assert request(f"/api/v1/tasks/{w6_id}/start", "POST", {})["resumed"]
+                        relative = "src/thread_pool.cpp"
+                        original = (w6_reference / relative).read_text(encoding="utf-8")
+                        request(w6_endpoint + "/files/" + relative, "PUT",
+                                {"content": original + "\n// R1 W6 stale acceptance probe\n"})
+                        assert states()[w6_id] == "STALE", states()
+                        result = request(w6_endpoint + "/check", "POST", {})
+                        assert result["passed"] and "Acceptance: 34/34" in result["summary"], (result, w6_log())
+                        stop(proc)
+                        proc = None
+                        # Echo is intentionally the sole working guided starter.
+                        if os.environ.get("CPPAPPLAB_CI_NATIVE_R1_W7_ECHO") == "1":
+                            env["CPPAPPLAB_NATIVE_R1_W7_ECHO_CANDIDATE"] = "1"
+                            proc, _ = start(log, expected_native_count=8)
+                            token = request("/api/v1/session")["csrf_token"]
+                            echo_id = "w7.tcp-echo"
+                            assert states()[w6_id] == "PASSED", states()
+                            assert states()[echo_id] == "AVAILABLE", states()
+                            assert states()["w7.tcp-chat"] == "LINUX/WSL2 REQUIRED", states()
+                            opened = request(f"/api/v1/tasks/{echo_id}/start", "POST", {})
+                            assert opened["workspace_ready"] and not opened["resumed"], opened
+                            echo_workspace = home / "cppapplab-work" / echo_id
+                            assert (echo_workspace / ".cppapplab-workspace").is_file()
+                            echo_endpoint = f"/api/v1/workspaces/{echo_id}"
+                            def echo_log():
+                                return (echo_workspace / ".cppapplab/last-check.log").read_text(
+                                    encoding="utf-8", errors="replace")
+                            starter = w5_cli("check", str(echo_workspace))
+                            assert starter.returncode == 0 and "Acceptance: 32/32" in starter.stdout, (starter.stdout, echo_log())
+                            assert states()[echo_id] == "PASSED", states()
+                            detail = request(f"/api/v1/tasks/{echo_id}")
+                            assert detail["service_profile"]["kind"] == "tcp_echo", detail
+                            echo_reference = package / "labs/w7/tcp-echo/reference"
+                            for relative in detail["source_files"]:
+                                saved = request(echo_endpoint + "/files/" + relative, "PUT",
+                                                {"content": (echo_reference / relative).read_text(encoding="utf-8")})
+                                assert saved["saved"], saved
+                            result = request(echo_endpoint + "/check", "POST", {})
+                            assert result["passed"] and "Acceptance: 32/32" in result["summary"], (result, echo_log())
+                            assert states()[echo_id] == "PASSED", states()
+                            assert (echo_workspace / ".cppapplab/evidence.txt").is_file()
+                            built = request(echo_endpoint + "/app-build", "POST", {})
+                            assert built["success"], built
+                            # Preserve independent real learner CLI loopback proof.
+                            # Test the product-owned job path separately below.
+                            app = echo_workspace / ".cppapplab/application/learner_app.exe"
+                            assert app.is_file()
+                            demo_env = dict(env)
+                            demo_env["PATH"] = str(prefix / "bin") + os.pathsep + env["PATH"]
+                            ready_log = base / "w7-echo-server.log"
+                            with ready_log.open("wb") as output:
+                                server = subprocess.Popen([str(app), "server", "0"], env=demo_env,
+                                                          cwd=echo_workspace, stdout=output,
+                                                          stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+                                try:
+                                    deadline = time.monotonic() + 10
+                                    echo_port = None
+                                    while time.monotonic() < deadline:
+                                        for line in ready_log.read_text(encoding="utf-8", errors="replace").splitlines():
+                                            if line.startswith("listening on 127.0.0.1:"):
+                                                echo_port = int(line.rsplit(":", 1)[1])
+                                                break
+                                        if echo_port is not None or server.poll() is not None:
+                                            break
+                                        time.sleep(0.05)
+                                    assert echo_port is not None and 0 < echo_port <= 65535, ready_log.read_bytes()
+                                    message = "CppAppLab W7 real loopback echo"
+                                    client = w5_cli("app-run", str(echo_workspace), "client", str(echo_port), message)
+                                    assert client.returncode == 0 and message in client.stdout, client.stdout
+                                    assert server.wait(timeout=10) == 0, ready_log.read_bytes()
+                                finally:
+                                    if server.poll() is None:
+                                        server.kill()
+                                        server.wait(timeout=10)
+                            service = request(echo_endpoint + "/service/start", "POST", {})
+                            assert service["state"] == "RUNNING" and service["port"] > 0, service
+                            original_port = service["port"]
+                            with track_native_listener(original_port, app) as assert_closed:
+                                same = request(echo_endpoint + "/service/start", "POST", {})
+                                assert same["state"] == "RUNNING" and same["port"] == original_port, same
+                                message = "CppAppLab native Web Job echo"
+                                echoed = request(echo_endpoint + "/service/echo", "POST", {"message": message})
+                                assert echoed["success"] and message in echoed["output"], echoed
+                                ended = request(echo_endpoint + "/service/stop", "POST", {})
+                                assert ended["state"] == "STOPPED", ended
+                                assert_closed()
+
+                            waiting = request(echo_endpoint + "/service/start", "POST", {})
+                            assert waiting["state"] == "RUNNING", waiting
+                            with track_native_listener(waiting["port"], app) as assert_closed:
+                                stopped = request(echo_endpoint + "/service/stop", "POST", {})
+                                assert stopped["state"] == "STOPPED", stopped
+                                assert_closed()
+
+                            waiting = request(echo_endpoint + "/service/start", "POST", {})
+                            assert waiting["state"] == "RUNNING", waiting
+                            # Kill the root EXE while the actual learner is blocked on accept.
+                            with track_native_listener(waiting["port"], app) as assert_closed:
+                                stop(proc)
+                                proc = None
+                                assert_closed()
+                            proc, _ = start(log, expected_native_count=8)
+                            token = request("/api/v1/session")["csrf_token"]
+                            assert states()[echo_id] == "PASSED", states()
+                            assert request(f"/api/v1/tasks/{echo_id}/start", "POST", {})["resumed"]
+                            relative = "src/tcp_echo.cpp"
+                            original = (echo_reference / relative).read_text(encoding="utf-8")
+                            request(echo_endpoint + "/files/" + relative, "PUT",
+                                    {"content": original + "\n// R1 W7 Echo stale acceptance probe\n"})
+                            assert states()[echo_id] == "STALE", states()
+                            result = request(echo_endpoint + "/check", "POST", {})
+                            assert result["passed"] and "Acceptance: 32/32" in result["summary"], (result, echo_log())
+                            stop(proc)
+                            proc = None
+                            if os.environ.get("CPPAPPLAB_CI_NATIVE_R1_W7_CHAT") == "1":
+                                env["CPPAPPLAB_NATIVE_R1_W7_CHAT_CANDIDATE"] = "1"
+                                proc, _ = start(log, expected_native_count=9)
+                                token = request("/api/v1/session")["csrf_token"]
+                                chat_id = "w7.tcp-chat"
+                                assert states()[echo_id] == "PASSED", states()
+                                assert states()[chat_id] == "AVAILABLE", states()
+                                assert states()["w8.http-protocol"] == "LINUX/WSL2 REQUIRED", states()
+                                opened = request(f"/api/v1/tasks/{chat_id}/start", "POST", {})
+                                assert opened["workspace_ready"] and not opened["resumed"], opened
+                                chat_workspace = home / "cppapplab-work" / chat_id
+                                assert (chat_workspace / ".cppapplab-workspace").is_file()
+                                chat_endpoint = f"/api/v1/workspaces/{chat_id}"
+                                def chat_log():
+                                    return (chat_workspace / ".cppapplab/last-check.log").read_text(
+                                        encoding="utf-8", errors="replace")
+                                red = w5_cli("check", str(chat_workspace))
+                                assert red.returncode == 1 and "Result: FAIL" in red.stdout, (red.stdout, chat_log())
+                                assert states()[chat_id] == "NEEDS WORK", states()
+                                detail = request(f"/api/v1/tasks/{chat_id}")
+                                assert detail["service_profile"]["kind"] == "tcp_chat", detail
+                                chat_reference = package / "labs/w7/tcp-chat/reference"
+                                for relative in detail["source_files"]:
+                                    saved = request(chat_endpoint + "/files/" + relative, "PUT",
+                                                    {"content": (chat_reference / relative).read_text(encoding="utf-8")})
+                                    assert saved["saved"], saved
+                                result = request(chat_endpoint + "/check", "POST", {})
+                                assert result["passed"] and "Acceptance: 37/37" in result["summary"], (result, chat_log())
+                                checked = w5_cli("check", str(chat_workspace))
+                                assert checked.returncode == 0 and "Acceptance: 37/37" in checked.stdout, (checked.stdout, chat_log())
+                                assert states()[chat_id] == "PASSED", states()
+                                assert (chat_workspace / ".cppapplab/evidence.txt").is_file()
+                                built = request(chat_endpoint + "/app-build", "POST", {})
+                                assert built["success"], built
+                                chat_app = chat_workspace / ".cppapplab/application/learner_app.exe"
+                                assert chat_app.is_file()
+                                service = request(chat_endpoint + "/service/start", "POST", {})
+                                assert service["state"] == "RUNNING" and service["port"] > 0, service
+                                with track_native_listener(service["port"], chat_app) as assert_closed:
+                                    same = request(chat_endpoint + "/service/start", "POST", {})
+                                    assert same["state"] == "RUNNING" and same["port"] == service["port"], same
+                                    alice = request(chat_endpoint + "/service/chat/connect", "POST", {"nickname": "Alice"})
+                                    bob = request(chat_endpoint + "/service/chat/connect", "POST", {"nickname": "Bob"})
+                                    aid, bid = alice["client_id"], bob["client_id"]
+                                    assert aid != bid and bob["service"]["clients_count"] == 2, bob
+                                    assert "OK NICK Alice" in alice["messages"].get(aid, []), alice
+                                    assert "OK NICK Bob" in bob["messages"].get(bid, []), bob
+                                    assert "* Bob joined" in bob["messages"].get(aid, []), bob
+                                    sent = request(chat_endpoint + "/service/chat/send", "POST",
+                                                   {"client_id": aid, "message": "real native chat"})
+                                    assert "Alice: real native chat" in sent["messages"].get(bid, []), sent
+                                    replied = request(chat_endpoint + "/service/chat/send", "POST",
+                                                      {"client_id": bid, "message": "native reply"})
+                                    assert "Bob: native reply" in replied["messages"].get(aid, []), replied
+                                    left = request(chat_endpoint + "/service/chat/disconnect", "POST", {"client_id": bid})
+                                    assert left["service"]["clients_count"] == 1, left
+                                    # Stop while Alice is still connected, not only while idle.
+                                    ended = request(chat_endpoint + "/service/stop", "POST", {})
+                                    assert ended["state"] == "STOPPED" and ended["clients_count"] == 0, ended
+                                    assert_closed()
+                                waiting = request(chat_endpoint + "/service/start", "POST", {})
+                                assert waiting["state"] == "RUNNING", waiting
+                                with track_native_listener(waiting["port"], chat_app) as assert_closed:
+                                    connected = request(chat_endpoint + "/service/chat/connect", "POST", {"nickname": "RootExit"})
+                                    assert connected["service"]["clients_count"] == 1, connected
+                                    stop(proc)
+                                    proc = None
+                                    assert_closed()
+                                proc, _ = start(log, expected_native_count=9)
+                                token = request("/api/v1/session")["csrf_token"]
+                                assert states()[chat_id] == "PASSED", states()
+                                assert request(f"/api/v1/tasks/{chat_id}/start", "POST", {})["resumed"]
+                                relative = "src/tcp_chat.cpp"
+                                original = (chat_reference / relative).read_text(encoding="utf-8")
+                                request(chat_endpoint + "/files/" + relative, "PUT",
+                                        {"content": original + "\n// R1 W7 Chat stale acceptance probe\n"})
+                                assert states()[chat_id] == "STALE", states()
+                                result = request(chat_endpoint + "/check", "POST", {})
+                                assert result["passed"] and "Acceptance: 37/37" in result["summary"], (result, chat_log())
+                                stop(proc)
+                                proc = None
+                                del env["CPPAPPLAB_NATIVE_R1_W7_CHAT_CANDIDATE"]
+                                print(f"[PASS] R1 {profile} W7 Chat extracted candidate: starter FAIL, reference 37/37; real Web two-client broadcast, disconnect, Job stop/root exit; restart/resume/stale.", flush=True)
+                            if os.environ.get("CPPAPPLAB_CI_NATIVE_R1_W8_FOUNDATION") == "1":
+                                # W8 is cumulative: re-enable the W7 Chat prerequisite
+                                # after its isolated acceptance session has been closed.
+                                env["CPPAPPLAB_NATIVE_R1_W7_CHAT_CANDIDATE"] = "1"
+                                env["CPPAPPLAB_NATIVE_R1_W8_FOUNDATION_CANDIDATE"] = "1"
+                                proc, _ = start(log, expected_native_count=20)
+                                token = request("/api/v1/session")["csrf_token"]
+                                w8_tasks = {
+                                    "w8.http-protocol": 33, "w8.http-parser": 39,
+                                    "w8.static-files": 31, "w8.router": 43,
+                                    "w8.http-server": 34, "w8.http-connection-policy": 14,
+                                    "w8.http-keep-alive": 8, "w8.http-connection-guards": 9,
+                                    "w8.http-graceful-shutdown": 5, "w8.http-observability": 8,
+                                    "w8.http-operational-load": 5,
+                                }
+                                for w8_id, expected in w8_tasks.items():
+                                    assert states()[w8_id] == "AVAILABLE", (w8_id, states())
+                                    opened = request(f"/api/v1/tasks/{w8_id}/start", "POST", {})
+                                    assert opened["workspace_ready"] and not opened["resumed"], (w8_id, opened)
+                                    workspace = home / "cppapplab-work" / w8_id
+                                    assert (workspace / ".cppapplab-workspace").is_file(), w8_id
+                                    endpoint = f"/api/v1/workspaces/{w8_id}"
+                                    detail = request(f"/api/v1/tasks/{w8_id}")
+                                    if w8_id == "w8.http-operational-load":
+                                        reference = package / "labs/w8/http-load-probe/reference"
+                                    elif w8_id == "w8.http-connection-policy":
+                                        # This lesson extends HttpMessage; its canonical
+                                        # reference implementation is shared with Router.
+                                        reference = package / "labs/w8/router/reference"
+                                    elif w8_id in {
+                                        "w8.http-keep-alive", "w8.http-connection-guards",
+                                        "w8.http-graceful-shutdown", "w8.http-observability",
+                                    }:
+                                        # These lessons extend the HTTP Server API; the
+                                        # canonical implementation is maintained centrally.
+                                        reference = package / "labs/w8/http-server/reference"
+                                    else:
+                                        lesson_dir = w8_id.split(".")[1]
+                                        reference = package / "labs" / "w8" / lesson_dir / "reference"
+                                    starter = w5_cli("check", str(workspace))
+                                    assert starter.returncode != 0 and "Result: FAIL" in starter.stdout, (w8_id, starter.stdout)
+                                    assert states()[w8_id] == "NEEDS WORK", (w8_id, states())
+                                    for relative in detail["source_files"]:
+                                        source = reference / relative
+                                        assert source.is_file(), (w8_id, relative, source)
+                                        saved = request(endpoint + "/files/" + relative, "PUT",
+                                                        {"content": source.read_text(encoding="utf-8")})
+                                        assert saved["saved"], (w8_id, relative, saved)
+                                    checked = request(endpoint + "/check", "POST", {})
+                                    assert detail["expected_test_count"] == expected, (w8_id, detail)
+                                    assert checked["passed"] and f"Acceptance: {expected}/{expected}" in checked["summary"], (w8_id, checked)
+                                    cli_checked = w5_cli("check", str(workspace))
+                                    assert cli_checked.returncode == 0 and f"Acceptance: {expected}/{expected}" in cli_checked.stdout, (w8_id, cli_checked.stdout)
+                                    assert states()[w8_id] == "PASSED", (w8_id, states())
+                                    assert (workspace / ".cppapplab/evidence.txt").is_file(), w8_id
+                                    if w8_id == "w8.http-server":
+                                        built = request(endpoint + "/app-build", "POST", {})
+                                        assert built["success"], (w8_id, built)
+                                        app = workspace / ".cppapplab/application/learner_app.exe"
+                                        assert app.is_file(), (w8_id, app)
+                                        service = request(endpoint + "/service/start", "POST", {})
+                                        assert service["state"] == "RUNNING" and service["port"] > 0, service
+                                        with track_native_listener(service["port"], app) as assert_closed:
+                                            same = request(endpoint + "/service/start", "POST", {})
+                                            assert same["state"] == "RUNNING" and same["port"] == service["port"], same
+
+                                            def exchange(method, target, body=None):
+                                                import http.client
+                                                connection = http.client.HTTPConnection("127.0.0.1", service["port"], timeout=5)
+                                                try:
+                                                    connection.request(method, target, body=body,
+                                                                       headers={"Connection": "close"})
+                                                    response = connection.getresponse()
+                                                    return response.status, dict((k.lower(), v) for k, v in response.getheaders()), response.read()
+                                                finally:
+                                                    connection.close()
+
+                                            status, headers, payload = exchange("GET", "/hello")
+                                            assert status == 200 and payload == b"Hello from C++ HTTP Server!\n", (status, headers, payload)
+                                            status, headers, payload = exchange("GET", "/health")
+                                            assert status == 200 and json.loads(payload) == {"status": "ok"}, (status, headers, payload)
+                                            message = b"R1 actual learner HTTP echo"
+                                            status, headers, payload = exchange("POST", "/echo", message)
+                                            assert status == 200 and payload == message, (status, headers, payload)
+                                            # D5 router defines GET only for /hello; HEAD must not
+                                            # silently succeed. Do not invent a new route contract.
+                                            status, headers, _ = exchange("HEAD", "/hello")
+                                            assert status == 405 and headers.get("allow") == "GET", (status, headers)
+                                            status, headers, payload = exchange("GET", "/echo")
+                                            assert status == 405 and headers.get("allow") == "POST", (status, headers, payload)
+                                            status, headers, payload = exchange("GET", "/__r1_missing_7a0e9d__.txt")
+                                            assert status == 404, (status, headers, payload)
+                                            stopped = request(endpoint + "/service/stop", "POST", {})
+                                            assert stopped["state"] == "STOPPED", stopped
+                                            assert_closed()
+                                        waiting = request(endpoint + "/service/start", "POST", {})
+                                        assert waiting["state"] == "RUNNING", waiting
+                                        with track_native_listener(waiting["port"], app) as assert_closed:
+                                            stop(proc)
+                                            proc = None
+                                            assert_closed()
+                                        proc, _ = start(log, expected_native_count=20)
+                                        token = request("/api/v1/session")["csrf_token"]
+                                        assert states()[w8_id] == "PASSED", states()
+                                        assert request(f"/api/v1/tasks/{w8_id}/start", "POST", {})["resumed"]
+                                        print(f"[PASS] R1 {profile} W8 actual HTTP GET/POST/HEAD method rejection, 404/405, Job stop/root exit and resume.", flush=True)
+                                    print(f"[PASS] R1 {profile} {w8_id} extracted EXE/CLI/Web: starter FAIL, reference {expected}/{expected}, evidence and prerequisite progression.", flush=True)
+                                stop(proc)
+                                proc = None
+                                # All five candidate switches are still enabled during this restart.
+                                proc, _ = start(log, expected_native_count=20)
+                                token = request("/api/v1/session")["csrf_token"]
+                                assert all(states()[w8_id] == "PASSED" for w8_id in w8_tasks), states()
+                                for w8_id in w8_tasks:
+                                    resumed = request(f"/api/v1/tasks/{w8_id}/start", "POST", {})
+                                    assert resumed["resumed"] and resumed["workspace_ready"], (w8_id, resumed)
+                                router_endpoint = "/api/v1/workspaces/w8.router"
+                                relative = "src/main.cpp"
+                                original = (package / "labs/w8/router/reference" / relative).read_text(encoding="utf-8")
+                                saved = request(router_endpoint + "/files/" + relative, "PUT",
+                                                {"content": original + "\n// R1 W8 Router stale acceptance probe\n"})
+                                assert saved["saved"], saved
+                                assert states()["w8.router"] == "STALE", states()
+                                checked = request(router_endpoint + "/check", "POST", {})
+                                assert checked["passed"] and "Acceptance: 43/43" in checked["summary"], checked
+                                assert states()["w8.router"] == "PASSED", states()
+                                assert all(states()[w8_id] == "PASSED" for w8_id in w8_tasks), states()
+                                assert states()["w9.http-chunked"] == "LINUX/WSL2 REQUIRED", states()
+                                print(f"[PASS] R1 {profile} all 11 W8 lessons restart/resume, Router stale/recheck, W9 remains gated.", flush=True)
+                                stop(proc)
+                                proc = None
+                                if os.environ.get("CPPAPPLAB_CI_NATIVE_R1_W9") == "1":
+                                    env["CPPAPPLAB_NATIVE_R1_W9_CANDIDATE"] = "1"
+                                    proc, _ = start(log, expected_native_count=25)
+                                    token = request("/api/v1/session")["csrf_token"]
+                                    w9_tasks = {
+                                        "w9.http-chunked": 35, "w9.request-target": 39,
+                                        "w9.static-root": 34, "w9.http-hardening": 24,
+                                        "w9.http-fuzzing": 21,
+                                    }
+                                    assert sum(w9_tasks.values()) == 153
+                                    for w9_id, expected in w9_tasks.items():
+                                        assert states()[w9_id] == "AVAILABLE", (w9_id, states())
+                                        opened = request(f"/api/v1/tasks/{w9_id}/start", "POST", {})
+                                        assert opened["workspace_ready"] and not opened["resumed"], (w9_id, opened)
+                                        workspace = home / "cppapplab-work" / w9_id
+                                        assert (workspace / ".cppapplab-workspace").is_file(), w9_id
+                                        endpoint = f"/api/v1/workspaces/{w9_id}"
+                                        detail = request(f"/api/v1/tasks/{w9_id}")
+                                        assert detail["expected_test_count"] == expected, (w9_id, detail)
+                                        reference = package / "labs" / "w9" / w9_id.split(".")[1] / "reference"
+                                        starter = w5_cli("check", str(workspace))
+                                        assert starter.returncode != 0 and "Result: FAIL" in starter.stdout, (w9_id, starter.stdout)
+                                        assert states()[w9_id] == "NEEDS WORK", (w9_id, states())
+                                        for relative in detail["source_files"]:
+                                            source = reference / relative
+                                            assert source.is_file(), (w9_id, relative, source)
+                                            saved = request(endpoint + "/files/" + relative, "PUT",
+                                                            {"content": source.read_text(encoding="utf-8")})
+                                            assert saved["saved"], (w9_id, relative, saved)
+                                        checked = request(endpoint + "/check", "POST", {})
+                                        assert checked["passed"] and f"Acceptance: {expected}/{expected}" in checked["summary"], (w9_id, checked)
+                                        cli_checked = w5_cli("check", str(workspace))
+                                        assert cli_checked.returncode == 0 and f"Acceptance: {expected}/{expected}" in cli_checked.stdout, (w9_id, cli_checked.stdout)
+                                        assert states()[w9_id] == "PASSED", (w9_id, states())
+                                        assert (workspace / ".cppapplab/evidence.txt").is_file(), w9_id
+                                        print(f"[PASS] R1 {profile} {w9_id} extracted EXE/CLI/Web: starter FAIL, reference {expected}/{expected}, evidence and prerequisite progression.", flush=True)
+                                    stop(proc)
+                                    proc = None
+                                    proc, _ = start(log, expected_native_count=25)
+                                    token = request("/api/v1/session")["csrf_token"]
+                                    assert all(states()[w9_id] == "PASSED" for w9_id in w9_tasks), states()
+                                    for w9_id in w9_tasks:
+                                        resumed = request(f"/api/v1/tasks/{w9_id}/start", "POST", {})
+                                        assert resumed["resumed"] and resumed["workspace_ready"], (w9_id, resumed)
+                                    endpoint = "/api/v1/workspaces/w9.http-fuzzing"
+                                    relative = "src/admission_invariants.cpp"
+                                    original = (package / "labs/w9/http-fuzzing/reference" / relative).read_text(encoding="utf-8")
+                                    saved = request(endpoint + "/files/" + relative, "PUT",
+                                                    {"content": original + "\n// R1 W9 stale acceptance probe\n"})
+                                    assert saved["saved"], saved
+                                    assert states()["w9.http-fuzzing"] == "STALE", states()
+                                    checked = request(endpoint + "/check", "POST", {})
+                                    assert checked["passed"] and "Acceptance: 21/21" in checked["summary"], checked
+                                    assert all(states()[w9_id] == "PASSED" for w9_id in w9_tasks), states()
+                                    assert all(states()[w8_id] == "PASSED" for w8_id in w8_tasks), states()
+                                    print(f"[PASS] R1 {profile} all five W9 lessons restart/resume, fuzzing stale/recheck; 25-task candidate exercised.", flush=True)
+                                    stop(proc)
+                                    proc = None
+                                    del env["CPPAPPLAB_NATIVE_R1_W9_CANDIDATE"]
+                                del env["CPPAPPLAB_NATIVE_R1_W8_FOUNDATION_CANDIDATE"]
+                                del env["CPPAPPLAB_NATIVE_R1_W7_CHAT_CANDIDATE"]
+                            del env["CPPAPPLAB_NATIVE_R1_W7_ECHO_CANDIDATE"]
+                            print(f"[PASS] R1 {profile} W7 Echo extracted candidate: starter/reference 32/32; real learner CLI loopback; Web Job start/echo/stop/root exit; restart/resume/stale.", flush=True)
+                        del env["CPPAPPLAB_NATIVE_R1_W6_CANDIDATE"]
+                        print(f"[PASS] R1 {profile} W6 extracted EXE/Web/CLI candidate: 34/34; starter FAIL, application demo, restart/resume/stale.", flush=True)
+                    del env["CPPAPPLAB_NATIVE_R1_W5_CANDIDATE"]
+                    del env["CPPAPPLAB_NATIVE_R1_DIAGNOSTIC_GATE"]
+                    proc, _ = start(log, expected_native_count=25)
+                    token = request("/api/v1/session")["csrf_token"]
+                    default_catalog = request("/api/v1/tasks")["tasks"]
+                    assert len(default_catalog) == 25, len(default_catalog)
+                    assert all(task["execution_available"] for task in default_catalog), default_catalog
+                    assert request("/api/v1/health")["native_course_count"] == 25
+                    assert all(state != "LINUX/WSL2 REQUIRED" for state in states().values()), states()
+                    final_workspace = home / "cppapplab-work" / "w9.http-fuzzing"
+                    final_cli_check = w5_cli("check", str(final_workspace))
+                    assert final_cli_check.returncode == 0 and "Acceptance: 21/21" in final_cli_check.stdout, final_cli_check.stdout
+                    resumed_final = request("/api/v1/tasks/w9.http-fuzzing/start", "POST", {})
+                    assert resumed_final["resumed"] and resumed_final["workspace_ready"], resumed_final
+                    print(f"[PASS] R1 {profile} formal Windows default gate 25/25: CLI and Web expose all lessons without diagnostic environment; W9 21/21, resume passed.", flush=True)
+
             except BaseException:
                 log.flush()
                 print(log_path.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)

@@ -48,7 +48,53 @@ constexpr std::size_t kMaxProgramOutput = 16U * 1024U;
 
 bool task_executable_here(const Task& task) {
 #ifdef _WIN32
-    return task.week <= 4U;
+    // Normal Windows product builds expose all 25 native lessons. The staged
+    // gate is retained only for the isolated migration regression harness and
+    // is never set by the installed launcher or ordinary user environment.
+    const char* diagnostic_gate = std::getenv("CPPAPPLAB_NATIVE_R1_DIAGNOSTIC_GATE");
+    if (diagnostic_gate == nullptr || std::string_view(diagnostic_gate) != "1") {
+        return true;
+    }
+    const char* w5 = std::getenv("CPPAPPLAB_NATIVE_R1_W5_CANDIDATE");
+    const char* w6 = std::getenv("CPPAPPLAB_NATIVE_R1_W6_CANDIDATE");
+    const char* w7_echo = std::getenv("CPPAPPLAB_NATIVE_R1_W7_ECHO_CANDIDATE");
+    const char* w7_chat = std::getenv("CPPAPPLAB_NATIVE_R1_W7_CHAT_CANDIDATE");
+    const char* w8_foundation = std::getenv("CPPAPPLAB_NATIVE_R1_W8_FOUNDATION_CANDIDATE");
+    const bool w8_foundation_enabled = w8_foundation != nullptr && std::string_view(w8_foundation) == "1";
+    const bool w7_chat_enabled = w7_chat != nullptr && std::string_view(w7_chat) == "1";
+    const bool w7_echo_enabled = w7_echo != nullptr && std::string_view(w7_echo) == "1";
+    const bool w5_enabled = w5 != nullptr && std::string_view(w5) == "1";
+    const bool w6_enabled = w6 != nullptr && std::string_view(w6) == "1";
+    const char* w9 = std::getenv("CPPAPPLAB_NATIVE_R1_W9_CANDIDATE");
+    const bool w9_enabled = w9 != nullptr && std::string_view(w9) == "1";
+    if (task.week <= 4U) {
+        return true;
+    }
+    if (!w5_enabled) {
+        return false;
+    }
+    if (task.id == "w5.system-lab") {
+        return true;
+    }
+    if (!w6_enabled) {
+        return false;
+    }
+    if (task.id == "w6.thread-pool") {
+        return true;
+    }
+    if (!w7_echo_enabled) {
+        return false;
+    }
+    if (task.id == "w7.tcp-echo") {
+        return true;
+    }
+    if (!w7_chat_enabled) {
+        return false;
+    }
+    if (task.id == "w7.tcp-chat") {
+        return true;
+    }
+    return w8_foundation_enabled && (task.week == 8U || (w9_enabled && task.week == 9U));
 #else
     (void)task;
     return true;
@@ -59,7 +105,7 @@ void require_task_environment(const Task& task) {
     if (!task_executable_here(task)) {
         throw std::invalid_argument(
             "Task requires Linux/WSL2: " + task.id +
-            ". Open CppAppLab in Ubuntu; native Windows supports W1-W4.");
+            ". This task is disabled only in the staged Windows diagnostic session.");
     }
 }
 
@@ -625,12 +671,58 @@ std::filesystem::path fixture_for_build(const Workspace& workspace,
     const auto staged = platform_root / workspace.task->acceptance_fixture;
     windows_state_io::ensure_directory(staged);
     windows_state_io::copy_tree(fixture, staged);
-    // W2-W4 fixtures share this original platform CLI workflow script.
-    if (workspace.task->week >= 2U) {
-        const auto scripts = platform_root / "cmake";
-        windows_state_io::ensure_directory(scripts);
-        windows_state_io::copy_file(data_root() / "cmake" / "AssertTodoCliWorkflow.cmake",
-                                    scripts / "AssertTodoCliWorkflow.cmake");
+    const auto stage_reference = [&](const char* dependency) {
+        const auto source = data_root() / dependency;
+        windows_state_io::require_directory(source);
+        const auto destination = platform_root / dependency;
+        // copy_tree requires the destination directory itself to exist;
+        // creating only its parent still fails the native directory guard.
+        windows_state_io::ensure_directory(destination);
+        windows_state_io::copy_tree(source, destination);
+    };
+    // W8 server fixtures compose trusted Router and ThreadPool implementations.
+    // The operational-load fixture additionally composes the fixed HTTP Server.
+    // Preserve their relative CMake paths, never substituting learner files.
+    const bool load_probe = workspace.task->id == "w8.http-operational-load";
+    if (workspace.task->id == "w8.http-server" ||
+        workspace.task->id == "w8.http-keep-alive" ||
+        workspace.task->id == "w8.http-connection-guards" ||
+        workspace.task->id == "w8.http-graceful-shutdown" ||
+        workspace.task->id == "w8.http-observability" || load_probe) {
+
+        stage_reference("labs/w8/router/reference");
+        stage_reference("labs/w6/thread-pool/reference");
+        if (load_probe) {
+            stage_reference("labs/w8/http-server/reference");
+        }
+        // The HTTP server acceptance test includes this shared fixture helper
+        // via ../../http_test_socket.hpp from course/fixtures/w8/http-server/tests.
+        // Preserve that relative include topology in the isolated platform tree.
+        const auto socket_helper = data_root() / "course/fixtures/w8/http_test_socket.hpp";
+        if (!windows_state_io::regular_exists(socket_helper)) {
+            throw std::runtime_error("HTTP test socket fixture header is missing.");
+        }
+        const auto helper_destination = platform_root / "course/fixtures/w8/http_test_socket.hpp";
+        windows_state_io::ensure_directory(helper_destination.parent_path());
+        windows_state_io::copy_file(socket_helper, helper_destination);
+    }
+    // A4 and A5 compile against fixed upstream parser/admission implementations.
+    // Only these catalogued dependencies are staged; the current learner source
+    // continues to be compiled from the learner workspace.
+    if (workspace.task->id == "w9.http-hardening" || workspace.task->id == "w9.http-fuzzing") {
+        stage_reference("labs/w9/http-chunked/reference");
+        if (workspace.task->id == "w9.http-fuzzing") {
+            stage_reference("labs/w9/http-hardening/reference");
+            stage_reference("course/fixtures/w9/http-hardening/include");
+        }
+    }
+    // Preserve trusted fixture-relative CMake helpers, including the
+    // portable CLI smoke used by W6 and W8. Never copy learner CMake files.
+    const auto scripts = platform_root / "cmake";
+    windows_state_io::ensure_directory(scripts);
+    for (const auto* name : {"AssertTodoCliWorkflow.cmake", "CppAppLabCliSmoke.cmake",
+                             "AssertCliSmoke.cmake"}) {
+        windows_state_io::copy_file(data_root() / "cmake" / name, scripts / name);
     }
     return staged;
 #else
@@ -1216,6 +1308,11 @@ int build_application_workspace(const std::filesystem::path& workspace_path) {
     if (profile->link_threads) {
         arguments.push_back("-pthread");
     }
+#ifdef _WIN32
+    if (task.id == "w7.tcp-echo" || task.id == "w7.tcp-chat" || task.id == "w8.http-server") {
+        arguments.push_back("-lws2_32");
+    }
+#endif
     arguments.push_back("-o");
 #ifdef _WIN32
     arguments.push_back(executable.lexically_relative(workspace.root).generic_string());
@@ -1233,6 +1330,11 @@ int build_application_workspace(const std::filesystem::path& workspace_path) {
     for (const std::string& relative : profile->platform_sources) {
         std::cout << " [platform] " << relative;
     }
+#ifdef _WIN32
+    if (task.id == "w7.tcp-echo" || task.id == "w7.tcp-chat") {
+        std::cout << " -lws2_32";
+    }
+#endif
     std::cout << " -o .cppapplab/application/learner_app\n";
 
     const ProcessResult compilation = run_process(
@@ -1321,7 +1423,21 @@ int run_application_workspace(const std::filesystem::path& workspace_path,
         if (action != "echo" || requested.size() != 1U) {
             throw std::invalid_argument("System Lab supports only the fixed echo demonstration.");
         }
+#ifdef _WIN32
+        // Use a real Windows executable with ordinary argv semantics. cmd.exe
+        // parses /c as shell text, which is incompatible with valid CRT quoting
+        // strategies used by learner implementations. No shell is needed here.
+        wchar_t system_directory[MAX_PATH]{};
+        const UINT length = GetSystemDirectoryW(system_directory, MAX_PATH);
+        if (length == 0U || length >= MAX_PATH) {
+            throw std::runtime_error("Cannot locate the Windows system directory.");
+        }
+        application_arguments = {
+            (std::filesystem::path(system_directory) / L"sort.exe").u8string(),
+            "w5-demo.txt"};
+#else
         application_arguments = {"/bin/echo", "CppAppLab W5 fixed process demo"};
+#endif
     } else if (task.id == "w6.thread-pool") {
         if (action != "demo" || requested.size() != 1U) {
             throw std::invalid_argument("Thread-pool task supports only the fixed demo action.");
@@ -1406,6 +1522,34 @@ int run_application_workspace(const std::filesystem::path& workspace_path,
 
     const auto runtime_directory = build_directory / "runtime";
     ensure_real_directory(runtime_directory);
+#ifdef _WIN32
+    if (task.id == "w5.system-lab") {
+        // A one-line file makes the real sort.exe child deterministic and
+        // exercises the learner's process capture without invoking a shell.
+        const auto sample_path = runtime_directory / "w5-demo.txt";
+        constexpr std::string_view sample_text = "CppAppLab W5 fixed process demo\r\n";
+        if (std::filesystem::exists(sample_path) || std::filesystem::is_symlink(sample_path)) {
+            const auto status = std::filesystem::symlink_status(sample_path);
+            if (!std::filesystem::is_regular_file(status) || std::filesystem::is_symlink(status) ||
+                std::filesystem::file_size(sample_path) != sample_text.size()) {
+                throw std::runtime_error("The System Lab demo input is unsafe or modified.");
+            }
+            std::ifstream sample(sample_path, std::ios::binary);
+            const std::string contents((std::istreambuf_iterator<char>(sample)),
+                                       std::istreambuf_iterator<char>());
+            if (contents != sample_text) {
+                throw std::runtime_error("The System Lab demo input is modified.");
+            }
+        } else {
+            std::ofstream sample(sample_path, std::ios::binary | std::ios::trunc);
+            sample << sample_text;
+            sample.flush();
+            if (!sample) {
+                throw std::runtime_error("Cannot write the System Lab demo input.");
+            }
+        }
+    }
+#endif
     if (task.id == "w8.static-files" || task.id == "w8.router") {
         const auto document_root = runtime_directory / "www";
         ensure_real_directory(document_root);
@@ -1863,7 +2007,7 @@ int guided_learn(std::string_view requested_task_id) {
         }
         if (selected == nullptr) {
 #ifdef _WIN32
-            std::cout << "No unpassed native Windows task is available. W5-W9 require Linux/WSL2.\n";
+            std::cout << "No unpassed task is enabled in this staged Windows diagnostic session.\n";
 #endif
             std::cout << "No unpassed task is currently available.\n"
                       << "Run 'cppapplab progress' to review the course, or choose a task with "

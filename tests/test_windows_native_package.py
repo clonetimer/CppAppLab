@@ -255,7 +255,7 @@ def verify(archive: Path, external_prefix: Path | None = None,
         env.update(PATH=os.pathsep.join((str(system / "System32"), str(system))),
                    USERPROFILE=str(home), CPPAPPLAB_STATE_DIR=str(base / "学习记录"),
                    CPPAPPLAB_NATIVE_BUILD_ROOT=str(base / "cache"),
-                   CPPAPPLAB_NO_PAUSE="1")
+                   CPPAPPLAB_NO_PAUSE="1", CPPAPPLAB_NATIVE_R1_DIAGNOSTIC_GATE="1")
         # A hostile toolchain variable must not leak through the package launcher.
         env["CMAKE_PREFIX_PATH"] = str(base / "nonexistent-host-cmake")
         env["GCC_EXEC_PREFIX"] = str(base / "nonexistent-host-gcc")
@@ -1114,22 +1114,20 @@ def verify(archive: Path, external_prefix: Path | None = None,
                         del env["CPPAPPLAB_NATIVE_R1_W6_CANDIDATE"]
                         print(f"[PASS] R1 {profile} W6 extracted EXE/Web/CLI candidate: 34/34; starter FAIL, application demo, restart/resume/stale.", flush=True)
                     del env["CPPAPPLAB_NATIVE_R1_W5_CANDIDATE"]
-                    proc, _ = start(log)
+                    del env["CPPAPPLAB_NATIVE_R1_DIAGNOSTIC_GATE"]
+                    proc, _ = start(log, expected_native_count=25)
                     token = request("/api/v1/session")["csrf_token"]
-                    assert states()[task_id] == "LINUX/WSL2 REQUIRED", states()
-                    assert states()["w6.thread-pool"] == "LINUX/WSL2 REQUIRED", states()
-                    assert states()["w7.tcp-echo"] == "LINUX/WSL2 REQUIRED", states()
-                    assert states()["w7.tcp-chat"] == "LINUX/WSL2 REQUIRED", states()
-                    for gated_id in (
-                        "w8.http-protocol", "w8.http-parser", "w8.static-files", "w8.router",
-                        "w8.http-server", "w8.http-connection-policy", "w8.http-keep-alive",
-                        "w8.http-connection-guards", "w8.http-graceful-shutdown",
-                        "w8.http-observability", "w8.http-operational-load",
-                        "w9.http-chunked", "w9.request-target", "w9.static-root",
-                        "w9.http-hardening", "w9.http-fuzzing",
-                    ):
-                        assert states()[gated_id] == "LINUX/WSL2 REQUIRED", (gated_id, states())
-                    print(f"[PASS] R1 {profile} W5 extracted EXE/Web/CLI candidate: 31/31; starter FAIL, application demo, restart/resume/stale, default gate restored.", flush=True)
+                    default_catalog = request("/api/v1/tasks")["tasks"]
+                    assert len(default_catalog) == 25, len(default_catalog)
+                    assert all(task["execution_available"] for task in default_catalog), default_catalog
+                    assert request("/api/v1/health")["native_course_count"] == 25
+                    assert all(state != "LINUX/WSL2 REQUIRED" for state in states().values()), states()
+                    final_workspace = home / "cppapplab-work" / "w9.http-fuzzing"
+                    final_cli_check = w5_cli("check", str(final_workspace))
+                    assert final_cli_check.returncode == 0 and "Acceptance: 21/21" in final_cli_check.stdout, final_cli_check.stdout
+                    resumed_final = request("/api/v1/tasks/w9.http-fuzzing/start", "POST", {})
+                    assert resumed_final["resumed"] and resumed_final["workspace_ready"], resumed_final
+                    print(f"[PASS] R1 {profile} formal Windows default gate 25/25: CLI and Web expose all lessons without diagnostic environment; W9 21/21, resume passed.", flush=True)
 
             except BaseException:
                 log.flush()

@@ -75,16 +75,29 @@ def package(root: Path, full: Path, prefix: Path, out: Path) -> Path:
                 original["status"] != "CI_CANDIDATE_NOT_PUBLIC_RELEASE"):
             raise RuntimeError("Full candidate not bound to this checkout.")
         manifest = {key: value for key, value in original.items() if key != "files"}
+        formal_task_ids = [
+            line.split("\\t", 1)[0]
+            for line in (root / "course/tasks.tsv").read_text(encoding="utf-8").splitlines()
+            if line and not line.startswith("#")
+        ]
+        if len(formal_task_ids) != 25 or len(set(formal_task_ids)) != 25:
+            raise RuntimeError("Expected exactly 25 unique formal Windows course task IDs.")
         manifest.update(
+            formal_task_ids=formal_task_ids,
             profile="external-toolchain",
             python={"version": ".".join(map(str, sys.version_info[:3])),
                     "distribution": "external; not included", "minimum": "3.12"},
             toolchain_acquisition="External UCRT64; CI tested exact signed frozen versions",
             full_candidate_sha256=expected_sha,
-            limits=original["limits"] + [
+            limits=[
+                item for item in original["limits"]
+                if item not in {"No public redistribution approval yet.", "W5-W9 need Linux/WSL2."}
+            ] + [
                 "External Python and UCRT64 required; no compiler or Python distribution included.",
-                "Owner-confirmed AI-generated W1-W8 course provenance and content scan recorded; no embedded media assets or long verbatim quotation blocks were identified. This is an engineering review, not a legal opinion.",
+                "Owner-confirmed AI-generated source provenance review covers W1-W8 only; W9 was added in Windows Native R1 and is outside that earlier source-review scope.",
+                "The W1-W8 provenance/content review and PE dependency review are engineering reviews, not legal advice or legal opinions.",
                 "GCC/MinGW runtime import scope was inspected and six hash-pinned notices are included; the engine runtime DLLs are external UCRT64 dependencies and are not redistributed.",
+                "Native 25-course Windows execution is validated by the separate 25/25 product acceptance; optional WSL2 handoff is not part of this native acceptance.",
             ],
         )
         dest = out / f"CppAppLab-Windows-x64-v{manifest['version']}-{commit[:12]}-lean-candidate.zip"

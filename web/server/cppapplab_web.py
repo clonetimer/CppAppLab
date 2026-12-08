@@ -727,7 +727,7 @@ class CppAppLabWebServer(ThreadingHTTPServer):
     def require_task_environment(self, task_id: str) -> None:
         task = self.task_by_id.get(task_id)
         if task is not None and not self.task_executable(task):
-            raise ApiError(409, "本课程需要 Linux/WSL2；请在 Ubuntu 中打开 CppAppLab。")
+            raise ApiError(409, "本课程仅在隔离的 Windows 迁移诊断会话中被临时禁用。")
 
     def run_cli(
         self, arguments: list[str], timeout: float = 20.0, input_data: str | None = None

@@ -270,3 +270,15 @@ PR #110 分支已基于 Linux RC.2 main 安全重放，当前仍为 Draft。包�
 - 同轮原生探针 47843568618 与 Windows Foundation 47843569006 success，但不能覆盖 W9 编译失败；Linux 两版本包均因 W9 测试源码编译失败而失败，必须在修复后重新验证双 Ubuntu 22.04/24.04。
 - generation-ID 源码审计仍未证明 OS SOCKET 数值真实复用；保留真实 RST/延迟 worker/replacement response 的代际行为合同，并将数值复用等价性列为已知平台差异，不伪造复用。W9 Windows 以真实 NPFS pipe 与 DOS device 拒绝映射 POSIX FIFO 安全目标，三处拒绝路径均增加2秒有界断言；不声称 NPFS 等同 NTFS 内部 FIFO，Linux mkfifo 不变。
 - 当前不得切换正式门禁：先等新 HEAD 双工具链全25课、浏览器、native probe、Ubuntu 22.04/24.04、主 CI 及格式/静态分析全部实际通过；再单独提交正式默认课程开放25/25的产品配置变更，并对干净解压包执行切换后完整回归。条件跳过的检查不计 PASS。main、Linux RC.2/包保持冻结；PR 仍 Draft，不合并、不发布。
+
+
+### P5-F R1 — 2026-12-08 Windows 正式默认课程开放25/25（待切换后 CI 验证）
+
+- 用户已明确同意最后技术专项、完整回归和正式开放门禁切换。本提交组开始执行独立正式门禁切换；不是仅展示层变更。
+- Windows CLI `src/learning.cpp::task_executable_here`：默认无诊断环境时返回全部原生课程可执行；旧的逐阶段 W5/W6/W7/W8/W9 环境变量门禁仅在显式 `CPPAPPLAB_NATIVE_R1_DIAGNOSTIC_GATE=1` 时启用，供隔离迁移回归测试使用。
+- Windows Web `web/server/cppapplab_web.py::task_executable`：同样默认25课可执行；仅诊断会话启用旧分阶段门禁。Linux 分支保持原有行为。更新 CLI/Web 错误文案，避免向普通 Windows 用户错误提示“仅支持 W1-W4/需要 WSL2”。
+- Windows Portable 测试在隔离迁移阶段显式设置 diagnostic gate，继续验证5→6→7→9→20→25逐阶段候选流程；完成后删除所有候选变量及 diagnostic gate，重启真实解压 EXE，断言 health.native_course_count=25、任务目录25项 execution_available 全为 true、无 LINUX/WSL2 REQUIRED 状态，并用默认 CLI 对 W9 Fuzzing 已通过工作区重验21/21及 Web resume。
+- 默认 Windows 浏览器验收改为断言进度0/25、无 Linux/WSL2 required 课程、W5 可直接打开真实工作区且 Build/Run/Check 控件可用；保留 WSL handoff 保护和独立全25课真实 DOM Check/解锁/刷新恢复验收。
+- 此为正式默认门禁代码切换的候选提交，必须由新 HEAD 的 Windows Portable（bundled + external）、浏览器、Windows 原生探针、双 Ubuntu 22.04/24.04、主 CI、格式/clang-tidy、ASan/UBSan 及完整 EXE 产品测试全部通过后，才可认定正式切换完成。任何条件跳过均不计 PASS。失败则修复后再验，不撤销或降低617项合同。
+- 技术专项说明：W8 已有真实 RST/worker/replacement stale-response 代际隔离行为测试，但 OS SOCKET 数值复用不保证，保留为明确平台实现差异；W9 Windows 使用真实 NPFS 命名管道/DOS device 拒绝与2秒有界测试，Linux 保留真实 mkfifo，不能称为底层机制完全相同。相关新增测试仍须由新 HEAD CI 实测。
+- main `3953de823f532b6571280fb6dcc4c54d602f83dc`、Linux RC.2 和 Linux 包保持不变；PR #110 保持 Draft，不合并、不发布。默认门禁25/25只有在本提交组全部 CI 成功后才可标记正式切换完成。

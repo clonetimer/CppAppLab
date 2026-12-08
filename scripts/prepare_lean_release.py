@@ -124,7 +124,7 @@ def verify_candidate(candidate_dir: Path, source_commit: str):
             raise RuntimeError("Teaching acceptance evidence missing: " + marker)
     if "PASS: extracted root EXE browser" not in browser_path.read_text(encoding="utf-8"):
         raise RuntimeError("Extracted root EXE browser acceptance missing")
-    for image in ("windows-native-w1-pass.png", "windows-linux-required.png",
+    for image in ("windows-native-w1-pass.png", "windows-native-25-default.png",
                   "windows-source-export.png"):
         if not (candidate_dir / "browser" / image).is_file():
             raise RuntimeError("Missing browser evidence screenshot: " + image)

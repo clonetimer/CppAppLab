@@ -697,7 +697,13 @@ class CppAppLabWebServer(ThreadingHTTPServer):
 
     def task_executable(self, task: dict[str, Any]) -> bool:
         task_id = task["id"]
-        if not NATIVE_WINDOWS or task["week"] <= 4:
+        if not NATIVE_WINDOWS:
+            return True
+        # Full native Windows course coverage is the product default. Keep the
+        # staged gate only for explicit isolated CI migration diagnostics.
+        if self.child_env.get("CPPAPPLAB_NATIVE_R1_DIAGNOSTIC_GATE") != "1":
+            return True
+        if task["week"] <= 4:
             return True
         w5 = self.child_env.get("CPPAPPLAB_NATIVE_R1_W5_CANDIDATE") == "1"
         w6 = self.child_env.get("CPPAPPLAB_NATIVE_R1_W6_CANDIDATE") == "1"

@@ -294,3 +294,15 @@ PR #110 分支已基于 Linux RC.2 main 安全重放，当前仍为 Draft。包�
 - 上一轮 HEAD 37bb224 的原生探针与双 Ubuntu W5 回归通过；Windows Foundation/Portable/主 CI 因旧门禁断言和浏览器 409 失败。修复后 HEAD bdeed93f 尚未返回新 CI 运行记录，不将旧绿色结果冒充新提交通过。
 - 下一步必须以 bdeed93f 新 HEAD 验证 Windows Foundation、Windows Portable 两工具链与浏览器、原生探针、Linux 22.04/24.04、主 CI、format/clang-tidy、ASan/UBSan及 dry-run 资产。全部通过后，才准备发布审批；PR 仍 Draft，不合并、不发布。
 - W8 generation-ID OS SOCKET 数值复用仍属明确平台差异；W9 Windows NPFS 拒绝及2秒有界断言与 Linux mkfifo 语义映射而非机制相同。两项风险保持披露，不伪造等价性。Linux RC.2 与 main 保持冻结。
+
+
+### P5 Release preparation — 2026-12-08 修复候选包证据清单与默认门禁浏览器截图不一致
+
+- PR #110 head `9dc36abc01ab31956b89c4a64d0a4f157395e33b`，base/main `3953de823f532b6571280fb6dcc4c54d602f83dc`，仍 Draft/open。
+- 前一 HEAD `4e3a9ca5fa5b024393a4b60b978f345bc1b57988` 的 Windows Portable `48025421882`, job `147336733608` 已完成内置/外部课程候选与全25课 DOM 检查；浏览器日志逐课记录25课 PASS、617/617、刷新恢复和 progression。随后 Release dry-run `scripts/prepare_lean_release.py:127` 因仍要求旧截图 `windows-linux-required.png` 而失败；正式默认门禁已改为25课，浏览器现在正确生成 `windows-native-25-default.png`。这是证据清单命名过期，不是产品验收失败。
+- 修复提交 `9dc36abc01ab31956b89c4a64d0a4f157395e33b` 将 release manifest 必需截图从 `windows-linux-required.png` 更新为 `windows-native-25-default.png`，保留 `windows-native-w1-pass.png`。未跳过截图检查、未修改产品代码及课程合同。
+- 该旧 Portable run 的最终阻断为 `RuntimeError: Missing browser evidence screenshot: windows-linux-required.png`；此项现已修复，必须由新 HEAD 完成 Portable + release dry-run 才能标记通过。
+- 最新 HEAD CI：Windows Portable `48043973277`、Windows Foundation `48043973203`、原生探针 `48043973215`、Linux learner package `48043973375`、主 CI `48043973286` 均已触发；查询时前三/四项 in progress，主 CI queued。新 HEAD 尚无最终结论。
+- 上一 HEAD 的主 CI/ Foundation/原生探针/双 Ubuntu learner package 已成功；上一 Portable 的产品检查主体成功但 dry-run 被截图文件名阻断。不能把上一 HEAD 结果直接算作新 HEAD 的最终发布通过。
+- W8 generation-ID 数值复用平台差异、W9 NPFS 与 POSIX FIFO 机制差异按既有审计披露，不伪造等价性。W9 有界时间断言必须随新 HEAD Windows/Linux 回归通过。
+- main、Linux RC.2/包未修改；PR 仍 Draft；不合并、不发布。正式 Windows 默认25/25已在分支实现，切换后干净解压产品与最终资产校验仍以新 HEAD Portable/dry-run 结果为准。

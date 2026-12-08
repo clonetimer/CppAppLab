@@ -189,11 +189,12 @@ def package(root: Path, binary: Path, msys: Path, python_zip: Path, out: Path,
         "toolchain_target": target,
         "toolchain_packages": [],
         "formal_task_ids": [
-            line.split("\\t", 1)[0]
+            line.split("\t", 1)[0]
             for line in (root / "course/tasks.tsv").read_text(encoding="utf-8").splitlines()
             if line and not line.startswith("#")
         ],
         "limits": [
+            "No public redistribution approval yet for the bundled full toolchain profile.",
             "W2-W4 real file-symlink checks may require Windows Developer Mode or an existing privilege.",
             "Native independent classic knowledge experiments are read-only.",
             "Optional WSL2 handoff has not been validated; the native 25-course Windows path does not require WSL2.",
@@ -201,6 +202,8 @@ def package(root: Path, binary: Path, msys: Path, python_zip: Path, out: Path,
             "Ordinary-user Windows 10/11 target-machine validation and human learning assessment have not been performed."
         ],
     }
+    if len(manifest["formal_task_ids"]) != 25 or len(set(manifest["formal_task_ids"])) != 25:
+        raise RuntimeError("Expected exactly 25 unique formal Windows course task IDs.")
     archive = Archive(archive_path)
     try:
         archive.file("bin/cppapplab.exe", binary, binary.parent)

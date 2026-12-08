@@ -295,7 +295,7 @@ TEST(NativeLearningWorkflow, RealW1ThroughW4CMakeGoogleTestAcceptanceUsesSharedE
     {
         StdoutCapture capture;
         ASSERT_EQ(invoke({"cppapplab", "learn"}), 0);
-        EXPECT_NE(capture.str().find("W5-W9 require Linux/WSL2"), std::string::npos);
+        EXPECT_EQ(capture.str().find("W5-W9 require Linux/WSL2"), std::string::npos);
     }
 }
 
@@ -372,14 +372,23 @@ TEST(NativeLearningWorkflow, NativeWindowsCoursesAreAvailableByDefault) {
         EXPECT_EQ(output.find("Linux/WSL2 required"), std::string::npos);
     }
     const auto path = profile.home / "native-w5";
+    std::string start_output;
+    int start_result = -1;
     {
         StdoutCapture capture;
-        ASSERT_EQ(invoke({"cppapplab", "start", "w5.system-lab", path.u8string()}), 0);
+        start_result = invoke({"cppapplab", "start", "w5.system-lab", path.u8string()});
+        start_output = capture.str();
     }
-    EXPECT_TRUE(fs::exists(path / ".cppapplab-workspace"));
+    // Native availability is distinct from pedagogical prerequisite unlock:
+    // W5 is executable on Windows, but must remain locked until W4 passes.
+    EXPECT_EQ(start_result, 2);
+    EXPECT_NE(start_output.find("Task is locked"), std::string::npos);
+    EXPECT_FALSE(fs::exists(path));
     const auto* task = cppapplab::find_task("w5.system-lab");
     ASSERT_NE(task, nullptr);
-    EXPECT_FALSE(cppapplab::read_evidence(path).has_value());
+    const auto workspace = cppapplab::create_workspace(*task, path);
+    EXPECT_TRUE(fs::is_regular_file(workspace.root / ".cppapplab-workspace"));
+    EXPECT_FALSE(cppapplab::read_evidence(workspace.root).has_value());
     EXPECT_FALSE(cppapplab::read_progress(task->id).has_value());
 }
 

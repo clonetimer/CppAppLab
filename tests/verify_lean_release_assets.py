@@ -42,6 +42,8 @@ def verify(root: Path, source: str, tag: str) -> None:
         assert m["status"] == "PUBLIC_PRERELEASE_NOT_STABLE"
         assert m["release_tag"] == tag and m["stable"] is False
         assert m["profile"] == "external-toolchain"
+        assert len(m["formal_task_ids"]) == 25 and len(set(m["formal_task_ids"])) == 25
+        assert record["validation"]["windows_native_courses"] == "25/25; 617/617"
         assert len(m["files"]) == record["package"]["payload_files"]
         assert len(z.namelist()) == len({n.casefold() for n in z.namelist()})
         assert set(z.namelist()) == set(m["files"]) | {"package-manifest.json"}

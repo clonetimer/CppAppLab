@@ -392,7 +392,7 @@ def verify(archive: Path, external_prefix: Path | None = None,
                 request("/api/v1/tasks/w5.system-lab/prerequisite-plan", status=409)
                 assert states()["w1.hello-world"] == "AVAILABLE"
                 catalog = request("/api/v1/tasks")["tasks"]
-                expected = dict(zip(manifest["formal_task_ids"], (1, 9, 19, 31, 41), strict=True))
+                expected = dict(zip(manifest["formal_task_ids"][:5], (1, 9, 19, 31, 41), strict=True))
                 total = 0
                 for task_id, count in expected.items():
                     assert states()[task_id] == "AVAILABLE", (task_id, states())

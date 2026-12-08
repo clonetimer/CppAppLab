@@ -57,7 +57,7 @@ def verify_candidate(candidate_dir: Path, source_commit: str):
             raise RuntimeError("Unexpected learner package profile")
         catalog = package.read("course/tasks.tsv").decode("utf-8")
         expected_task_ids = [
-            line.split("\\t", 1)[0]
+            line.split("\t", 1)[0]
             for line in catalog.splitlines()
             if line and not line.startswith("#")
         ]

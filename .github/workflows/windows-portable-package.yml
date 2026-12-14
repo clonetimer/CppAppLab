@@ -16,6 +16,7 @@ on:
       - 'tests/test_windows_toolchain_replay.py'
       - 'tests/test_windows_toolchain_lock.py'
       - 'tests/test_windows_native_package.py'
+      - 'docs/WINDOWS_NATIVE_PORTABLE_R2.md'
       - 'tests/test_web_workbench_integration.py'
       - 'src/**'
       - 'include/**'
@@ -121,6 +122,32 @@ jobs:
           if ($archives.Count -ne 1) { throw 'Expected one learner candidate ZIP.' }
           python tests/test_windows_native_package.py $archives[0].FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Assemble the user-facing R2 ZIP and checksum (no sidecar documents)
+        shell: pwsh
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP 'cppapplab-native-package'
+          $out = Join-Path $env:RUNNER_TEMP 'cppapplab-windows-r2-release-assets'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $candidate = @(Get-ChildItem -LiteralPath $source -Filter '*.zip' -File)
+          if ($candidate.Count -ne 1) { throw 'Expected exactly one full native portable candidate ZIP.' }
+          $releaseName = 'CppAppLab-Windows-x64-Portable-R2.zip'
+          $releasePath = Join-Path $out $releaseName
+          Copy-Item -LiteralPath $candidate[0].FullName -Destination $releasePath
+          $digest = (Get-FileHash -LiteralPath $releasePath -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Value ("{0}  {1}" -f $digest, $releaseName) -Encoding ascii
+          $verified = (Get-FileHash -LiteralPath $releasePath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($verified -ne $digest) { throw 'R2 package checksum verification failed.' }
+          Write-Host "[PASS] $releaseName SHA-256 $digest"
+      - name: Upload R2 user-facing package and checksum only
+        uses: actions/upload-artifact@v4
+        with:
+          name: cppapplab-windows-native-portable-r2-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/cppapplab-windows-r2-release-assets/CppAppLab-Windows-x64-Portable-R2.zip
+            ${{ runner.temp }}/cppapplab-windows-r2-release-assets/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
       - name: Upload actual native HTTP source exchange (synthetic CI learner only)
         uses: actions/upload-artifact@v4
         with:

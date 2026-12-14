@@ -1,0 +1,83 @@
+name: Ubuntu compatible RC4
+on:
+  push:
+    branches: [release/ubuntu-compat-rc4]
+    paths: ['.github/workflows/ubuntu-compat-rc4.yml']
+permissions:
+  contents: read
+env:
+  ARCHIVE: CppAppLab-ubuntu22.04-24.04-x86_64-v0.1.0-rc.4.tar.gz
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build on oldest target and check runtime ABI
+        run: |
+          cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCPPAPPLAB_FETCH_GTEST=OFF -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
+          cmake --build build-release --parallel 2
+          readelf -V build-release/cppapplab > versions.txt
+          grep -oE 'GLIBC_[0-9.]+' versions.txt | sort -Vu
+          test "$(grep -oE 'GLIBC_[0-9.]+' versions.txt | sort -V | tail -1 | cut -d_ -f2 | cut -d. -f2)" -le 35
+          if grep -q GLIBCXX_ versions.txt; then exit 1; fi
+          bash scripts/package_release.sh
+          (cd dist && sha256sum -c SHA256SUMS)
+          mv dist/CppAppLab-learner-*.tar.gz "$ARCHIVE"
+          sha256sum "$ARCHIVE" > checksum
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-rc4
+          path: |
+            *.tar.gz
+            checksum
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-rc4
+      - name: Verify extracted CLI before installing development dependencies
+        run: |
+          sha256sum -c checksum
+          mkdir extracted
+          tar -xzf "$ARCHIVE" -C extracted --strip-components=1
+          ./extracted/cppapplab --help
+          ./extracted/cppapplab --version
+          ./extracted/cppapplab list
+      - name: Check web workbench and all lessons
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git gdb libgtest-dev python3
+          bash scripts/smoke_learner_package.sh "$ARCHIVE"
+          python3 tests/test_linux_25_task_package.py "$ARCHIVE" --output "$RUNNER_TEMP/evidence"
+  publish:
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-rc4
+      - name: Publish only the checked archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v0.1.0-rc.4
+        run: |
+          sha256sum -c checksum
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
+          printf '%s\n' 'Ubuntu 22.04 / 24.04 LTS x86_64 通用学习包。解压后进入目录运行 ./cppapplab --help 或 ./start-web-workbench。' '基于 Ubuntu 22.04 构建，静态链接 GCC 和 C++ 运行库。两版系统均验证了 25 课和 617 项验收。课程编译仍需本机开发工具。' "SHA-256: $(cut -d' ' -f1 checksum)" > notes
+          gh release create "$TAG" "$ARCHIVE" --target "$GITHUB_SHA" --draft --prerelease --title 'CppAppLab v0.1.0-rc.4 · Ubuntu 22.04 / 24.04' --notes-file notes
+          test "$(gh release view "$TAG" --json assets --jq '.assets[].name')" = "$ARCHIVE"
+          gh release download "$TAG" --dir verify --pattern "$ARCHIVE"
+          cmp "$ARCHIVE" "verify/$ARCHIVE"
+          gh release edit "$TAG" --draft=false --prerelease
+          gh release view "$TAG" --json url,assets,isDraft

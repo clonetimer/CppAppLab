@@ -25,9 +25,13 @@ source "$PACKAGE_ROOT/scripts/lib/ubuntu-support.sh"
 cppapplab_check_ubuntu > "$TEMP_ROOT/platform.log"
 # shellcheck disable=SC1091
 source /etc/os-release
-if [[ "$(basename "$PACKAGE_ROOT")" != "CppAppLab-learner-ubuntu$VERSION_ID-x86_64-"* ]] ||
-   ! grep -Fq "Build target: Ubuntu $VERSION_ID LTS x86_64" "$PACKAGE_ROOT/BUILD-INFO.txt" ||
-   ! grep -Fq "Ubuntu $VERSION_ID LTS" "$PACKAGE_ROOT/README.md"; then
+BUILD_VERSION="$VERSION_ID"
+if [[ "$VERSION_ID" == 24.04 && "$(basename "$PACKAGE_ROOT")" == CppAppLab-learner-ubuntu22.04-* ]]; then
+    BUILD_VERSION=22.04
+fi
+if [[ "$(basename "$PACKAGE_ROOT")" != "CppAppLab-learner-ubuntu$BUILD_VERSION-x86_64-"* ]] ||
+   ! grep -Fq "Build target: Ubuntu $BUILD_VERSION LTS x86_64" "$PACKAGE_ROOT/BUILD-INFO.txt" ||
+   ! grep -Fq "Ubuntu $BUILD_VERSION LTS" "$PACKAGE_ROOT/README.md"; then
     echo "[FAIL] Learner package target metadata does not match the build host." >&2
     cat "$PACKAGE_ROOT/BUILD-INFO.txt" >&2
     exit 1

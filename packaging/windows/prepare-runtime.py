@@ -40,7 +40,8 @@ def main():
     manifest = json.loads((ROOT / "package-manifest.json").read_bytes())
     if hashlib.sha256(lock).hexdigest() != manifest["frozen_archive_lock_sha256"]:
         raise ValueError("Invalid toolchain lock")
-    entries = list(json.loads(lock)["packages"].values())
+    entries = [entry for name, entry in json.loads(lock)["packages"].items()
+               if name not in manifest["excluded_packages"]]
     print("Preparing private C++ tools from repo.msys2.org. No system installation.", flush=True)
     with tempfile.TemporaryDirectory(dir=ROOT) as temp, concurrent.futures.ThreadPoolExecutor(4) as pool:
         dest = Path(temp)

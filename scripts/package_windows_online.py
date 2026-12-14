@@ -13,7 +13,14 @@ with zipfile.ZipFile(full) as src, zipfile.ZipFile(lean) as base:
     lean_data = json.loads(base.read("package-manifest.json"))
     assert data["source_commit"] == lean_data["source_commit"]
     data["profile"] = "native-online"
-    data["tool_files"] = {n[10:]: v["sha256"] for n, v in data["files"].items() if n.startswith("toolchain/")}
+    # The MSYS2 CA post-install hook generates machine-specific Java/trust stores.
+    # Downloads use Windows trust via .NET and Python, never a private CA store.
+    ca = "mingw-w64-ucrt-x86_64-ca-certificates"
+    inventory = src.read(f"provenance/msys2/{ca}/files").decode().splitlines()
+    omitted = {n.removeprefix("ucrt64/") for n in inventory if n.startswith("ucrt64/")}
+    data["tool_files"] = {n[10:]: v["sha256"] for n, v in data["files"].items()
+                          if n.startswith("toolchain/") and n[10:] not in omitted}
+    data["excluded_packages"] = [ca]
     assert "bin/g++.exe" in data["tool_files"]
     data["limits"] = ["First run requires python.org and repo.msys2.org."] + data["limits"][1:]
     archive = Archive(target)

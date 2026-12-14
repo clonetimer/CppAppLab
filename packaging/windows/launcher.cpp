@@ -91,11 +91,14 @@ if (!(Test-Path -LiteralPath '.\runtime\python.exe')) {
     $stage=Join-Path (Get-Location).Path ([guid]::NewGuid().ToString())
     try {
         (New-Object Net.WebClient).DownloadFile('https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-amd64.zip',$zip)
-        if ((Get-FileHash -LiteralPath $zip).Hash -ne '90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159') { throw 'Python SHA-256 mismatch' }
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $hash=[Security.Cryptography.SHA256]::Create()
+        $digest=[BitConverter]::ToString($hash.ComputeHash([IO.File]::ReadAllBytes($zip))).Replace('-','')
+        $hash.Dispose()
+        if ($digest -ne '90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159') { throw 'Python SHA-256 mismatch' }
+        [void][Reflection.Assembly]::LoadWithPartialName('System.IO.Compression.FileSystem')
         [IO.Compression.ZipFile]::ExtractToDirectory($zip,$stage)
         [IO.Directory]::Move($stage,(Join-Path (Get-Location).Path 'runtime'))
-    } finally { Remove-Item -LiteralPath $zip -Force }
+    } finally { [IO.File]::Delete($zip) }
 }
 & '.\runtime\python.exe' -I '.\prepare-runtime.py'
 exit $LASTEXITCODE

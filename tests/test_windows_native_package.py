@@ -261,6 +261,14 @@ def verify(archive: Path, external_prefix: Path | None = None,
         env["GCC_EXEC_PREFIX"] = str(base / "nonexistent-host-gcc")
         env["CPPAPPLAB_NATIVE_SYSROOT"] = str(base / "nonexistent-host-sysroot")
         launcher = package / "CppAppLab.exe"
+        if manifest.get("profile") == "native-online":
+            assert not prefix.exists() and not python.exists()
+            fresh = env.copy()
+            fresh.pop("CPPAPPLAB_NATIVE_R1_DIAGNOSTIC_GATE")
+            subprocess.run([str(launcher), "--verify-tools"], cwd=base, env=fresh,
+                           check=True, timeout=1200)
+            assert (prefix / ".ready").exists()
+            print("[PASS] First launch on system-only PATH without external development tools.")
         if external:
             # Explicit paths only: test absence of each prerequisite independently.
             def missing_dependency(settings, marker):

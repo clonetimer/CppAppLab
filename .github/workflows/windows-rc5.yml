@@ -1,0 +1,137 @@
+name: Windows native RC5
+on:
+  push:
+    branches: [release/windows-rc5]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prepare MSYS2 base and trusted keyring only (no native packages)
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MSYS
+          update: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Replay all exact signed UCRT64 archives against the frozen lock
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          python -m unittest discover -s web/server/tests -p 'test_wsl_handoff.py'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s web/server/tests -p 'test_source_transfer_status.py'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s tests -p 'test_windows_toolchain_lock.py'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s tests -p 'test_windows_toolchain_replay.py'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $report = Join-Path $env:RUNNER_TEMP 'cppapplab-native-package/acquisition-replay.json'
+          python scripts/replay_windows_toolchain_lock.py --msys2-root $env:MSYS2_LOCATION --baseline packaging/windows/ucrt64-versions.json --lock packaging/windows/ucrt64-archives.json --output $report
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build the actual release learner engine
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $prefix = Join-Path $env:MSYS2_LOCATION 'ucrt64'
+          $toolBin = Join-Path $prefix 'bin'
+          $env:PATH = "$toolBin;$env:PATH"
+          $build = Join-Path $env:RUNNER_TEMP 'cppapplab native release build'
+          & (Join-Path $toolBin 'cmake.exe') -S . -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCPPAPPLAB_FETCH_GTEST=OFF -DCPPAPPLAB_WARNINGS_AS_ERRORS=ON "-DCMAKE_CXX_COMPILER=$toolBin/g++.exe" "-DCMAKE_MAKE_PROGRAM=$toolBin/ninja.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $toolBin 'cmake.exe') --build $build --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $build 'cppapplab.exe') --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Acquire checksum-pinned official embedded Python
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'python-3.14.10-embed-amd64.zip'
+          Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-amd64.zip' -OutFile $archive
+          $sha = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($sha -ne '90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159') {
+            throw "Official embedded Python archive SHA-256 mismatch: $sha"
+          }
+      - name: Create native learner ZIP with exact installed versions and file hashes
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $build = Join-Path $env:RUNNER_TEMP 'cppapplab native release build'
+          $binary = Join-Path $build 'cppapplab.exe'
+          $pythonZip = Join-Path $env:RUNNER_TEMP 'python-3.14.10-embed-amd64.zip'
+          $out = Join-Path $env:RUNNER_TEMP 'cppapplab-native-package'
+          python -m py_compile scripts/package_windows_native.py packaging/windows/start-native.py tests/test_windows_native_package.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/package_windows_native.py --root . --binary $binary --msys2-root $env:MSYS2_LOCATION --python-zip $pythonZip --acquisition-report (Join-Path $out 'acquisition-replay.json') --output $out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build allowlisted external-toolchain ZIP from the verified full candidate
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $full = Join-Path $env:RUNNER_TEMP 'cppapplab-native-package'
+          $lean = Join-Path $env:RUNNER_TEMP 'cppapplab-lean-package'
+          $archives = @(Get-ChildItem -LiteralPath $full -Filter '*.zip' -File)
+          if ($archives.Count -ne 1) { throw 'Expected one full candidate ZIP.' }
+          python scripts/package_windows_lean.py --root . --full $archives[0].FullName --prefix (Join-Path $env:MSYS2_LOCATION 'ucrt64') --output $lean
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package native online ZIP
+        run: |
+          $full = Get-ChildItem "$env:RUNNER_TEMP/cppapplab-native-package/*.zip"
+          $lean = Get-ChildItem "$env:RUNNER_TEMP/cppapplab-lean-package/*.zip"
+          python scripts/package_windows_online.py $full.FullName $lean.FullName "$env:RUNNER_TEMP/online"
+      - name: Exercise root EXE, relocated bundled tools, 25 native courses and shutdown
+        shell: pwsh
+        env:
+          CPPAPPLAB_CI_EXCHANGE_OUTPUT: ${{ runner.temp }}/cppapplab-ci-source-exchange
+          CPPAPPLAB_CI_NATIVE_R1_W5: '1'
+          CPPAPPLAB_CI_NATIVE_R1_W6: '1'
+          CPPAPPLAB_CI_NATIVE_R1_W7_ECHO: '1'
+          CPPAPPLAB_CI_NATIVE_R1_W7_CHAT: '1'
+          CPPAPPLAB_CI_NATIVE_R1_W8_FOUNDATION: '1'
+          CPPAPPLAB_CI_NATIVE_R1_W9: '1'
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'online'
+          $archives = @(Get-ChildItem -LiteralPath $out -Filter '*.zip' -File)
+          if ($archives.Count -ne 1) { throw 'Expected one learner candidate ZIP.' }
+          python -u tests/test_windows_native_package.py $archives[0].FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-online
+          path: ${{ runner.temp }}/online/*
+  publish:
+    needs: windows
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-online
+      - name: Publish verified Windows ZIP only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v0.1.0-rc.5
+          ARCHIVE: CppAppLab-Windows-x64-Native-Online-rc5.zip
+        run: |
+          sha256sum -c SHA256SUMS
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
+          printf '%s\n' 'Windows x64 原生联网版。完整解压到可写短路径，双击 CppAppLab.exe。首次启动从 python.org 和 repo.msys2.org 下载并校验私有工具，无需手动安装 Ninja、GoogleTest、Python 或 MSYS2。' 'W1–W9 全部 25 课原生运行，无需 WSL。涉及符号链接的测试可能需要开发人员模式。' "SHA-256: $(cut -d' ' -f1 SHA256SUMS)" > notes
+          gh release create "$TAG" "$ARCHIVE" --target "$GITHUB_SHA" --draft --prerelease --title 'CppAppLab v0.1.0-rc.5 · Windows x64 Native Online' --notes-file notes
+          test "$(gh release view "$TAG" --json assets --jq '.assets[].name')" = "$ARCHIVE"
+          gh release download "$TAG" --dir verify --pattern "$ARCHIVE"
+          cmp "$ARCHIVE" "verify/$ARCHIVE"
+          gh release edit "$TAG" --draft=false --prerelease
+          gh release view "$TAG" --json url,assets,isDraft

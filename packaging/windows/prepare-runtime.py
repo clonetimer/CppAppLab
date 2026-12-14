@@ -51,10 +51,28 @@ def main():
                     if member.name.startswith("ucrt64/") and member.isfile():
                         archive.extract(member, dest, filter="data")
         tools = dest / "ucrt64"
+        # MSYS2 materializes archive hard links and symlink aliases on Windows.
+        # Recreate their bytes only from an independently verified regular file.
+        verified = {}
+        missing = []
         for name, digest in manifest["tool_files"].items():
-            with (tools / name).open("rb") as f:
+            path = tools / name
+            if not path.exists():
+                missing.append((path, digest))
+                continue
+            with path.open("rb") as f:
                 if hashlib.file_digest(f, "sha256").hexdigest() != digest:
                     raise ValueError("Tool mismatch: " + name)
+            verified[digest] = path
+        for path, digest in missing:
+            if digest not in verified:
+                raise ValueError("No verified source for alias: " + str(path))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(verified[digest], path)
+            with path.open("rb") as f:
+                if hashlib.file_digest(f, "sha256").hexdigest() != digest:
+                    raise ValueError("Alias mismatch: " + str(path))
+        print(f"Verified {len(manifest['tool_files'])} files including {len(missing)} aliases.", flush=True)
         (tools / ".ready").write_text("rc5")
         tools.rename(ROOT / "toolchain")
     for item in entries:

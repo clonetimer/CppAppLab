@@ -1,4 +1,4 @@
-"""Exercise the S1 preview with real Chromium, HTTP and the native C++ engine."""
+"""Exercise the software development track with real Chromium, HTTP and the native C++ engine."""
 from __future__ import annotations
 
 import os
@@ -14,6 +14,72 @@ sys.path.insert(0, str(ROOT / "web/server"))
 from cppapplab_web import CppAppLabWebServer
 
 W_CATALOG = "4dd7b15e2ec0e80af93967bacfbfd150dd83433e30ac66060a0db2f66cb2e228"
+
+
+def exercise_s3(page, base, images, document):
+    from playwright.sync_api import expect
+    import s3_design
+
+    lesson = page.locator("#s3-lesson")
+    export = page.locator("#s3-export")
+
+    def status(value):
+        expect(lesson).to_have_attribute("data-status", value, timeout=15000)
+
+    def choose(field, value):
+        lesson.locator(f'select[name="{field}"]').select_option(value)
+
+    page.locator("#s3-open").click()
+    status("NEW")
+    assert page.locator("#s3-requirements").text_content() == document
+    assert "valid_title" in page.locator("#s3-source").text_content()
+    expect(export).to_be_hidden()
+    choose("view", "TaskService")
+    choose("service", "MemoryStore")
+    page.locator("#s3-save").click()
+    status("DRAFT")
+    page.locator("#s3-back").click()
+    page.locator("#s3-open").click()
+    status("DRAFT")
+    expect(lesson.locator('select[name="service"]')).to_have_value("MemoryStore")
+    for field in ("implementation", "contract", "invalid"):
+        choose(field, s3_design.OPTIONS[field][0])
+    page.locator("#s3-check").click()
+    status("REVISE")
+    expect(export).to_be_hidden()
+    expect(page.locator("#s3-feedback")).to_contain_text("内存")
+    choose("service", "ITaskStore")
+    expect(page.locator("#s3-links path")).to_have_count(3)
+    page.locator("#s3-diagram").scroll_into_view_if_needed()
+    page.screenshot(path=images / "S3-diagram.png")
+    page.locator("#s3-check").click()
+    status("PASS")
+    page.screenshot(path=images / "S3-checked.png")
+    href = base + export.get_attribute("href")
+    with page.expect_download() as result:
+        export.click()
+    with tempfile.TemporaryDirectory(prefix="S3 export ") as tmp:
+        with zipfile.ZipFile(result.value.path()) as archive:
+            assert archive.testzip() is None
+            assert archive.read("todo/requirements.md").decode() == document
+            assert archive.read("todo/include/task_design.hpp").decode() == s3_design.HEADER
+            assert archive.read("todo/docs/design.md").decode() == s3_design.DOCUMENT
+            archive.extractall(tmp)
+        root = Path(tmp) / "todo"
+        subprocess.run(["g++", "-std=c++17", "-Iinclude", "-include", "task_design.hpp",
+                        "-fsyntax-only", "src/task.cpp", "src/main.cpp"], cwd=root, check=True, timeout=60)
+        git = subprocess.check_output(["git", "status", "--porcelain", "-uall"], cwd=root, text=True, timeout=20)
+        assert set(git.splitlines()) == {"?? docs/design.md", "?? include/task_design.hpp"}, git
+        assert subprocess.check_output(["git", "rev-list", "--count", "--all"], cwd=root, timeout=20).strip() == b"4"
+    page.set_viewport_size({"width": 375, "height": 740})
+    page.locator("#s3-diagram").scroll_into_view_if_needed()
+    assert lesson.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    page.screenshot(path=images / "S3-mobile.png")
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.locator("#s3-back").click()
+    expect(page.locator("#s2-lesson")).to_have_attribute("data-status", "PASS")
+    print("[PASS] S3 draft, corrected dependency, UML, Git history and C++17 declarations")
+    return href
 
 
 def exercise_s2(page, base, images, document):
@@ -96,10 +162,12 @@ def exercise_s2(page, base, images, document):
     page.locator("#s2-build-open").click()
     assert lesson.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     page.screenshot(path=images / "S2-mobile.png")
+    page.set_viewport_size({"width": 1366, "height": 768})
+    design_link = exercise_s3(page, base, images, document)
     page.locator("#s2-back").click()
     page.set_viewport_size({"width": 1366, "height": 768})
     print("[PASS] S2 real link error, CMake 3/3, Git 4 commits, extracted ZIP clean rebuild")
-    return href
+    return href, design_link
 
 
 def exercise(page, base, images):
@@ -116,6 +184,7 @@ def exercise(page, base, images):
     assert rejected.status == 403 and rejected.headers.get("connection") == "close"
     assert page.request.get(route + "/specification.md").status == 409
     assert page.request.get(route + "/s2").status == 409
+    assert page.request.get(route + "/s3").status == 409
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     # Exercise the offline editor fallback on each platform.
@@ -182,8 +251,9 @@ def exercise(page, base, images):
         export.click()
     document = result.value.path().read_text(encoding="utf-8")
     assert "交报告" in document and "云同步" in document and "空格" in document
-    project_link = exercise_s2(page, base, images, document)
+    project_link, design_link = exercise_s2(page, base, images, document)
     assert page.request.get(project_link).status == 200
+    assert page.request.get(design_link).status == 200
     page.set_viewport_size({"width": 375, "height": 740})
     page.locator("#software-close").click()
     page.locator("#software-open").click()
@@ -196,6 +266,7 @@ def exercise(page, base, images):
     status("STALE")
     assert page.request.get(href).status == 409
     assert page.request.get(project_link).status == 409
+    assert page.request.get(design_link).status == 409
     expect(page.locator("#s2-open")).to_be_hidden()
     assert page.request.get(tasks).json() == before
     assert not errors, errors

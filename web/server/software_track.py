@@ -87,12 +87,12 @@ def _feedback(answers: dict[str, str]) -> list[dict]:
     return comments
 
 
-def _encode(data: dict) -> bytes:
+def encode(data: object) -> bytes:
     return json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
-def _digest(value: dict) -> str:
-    return hashlib.sha256(_encode(value)).hexdigest()
+def digest(value: object) -> str:
+    return hashlib.sha256(encode(value)).hexdigest()
 
 
 def _view(record: dict) -> dict:
@@ -100,32 +100,37 @@ def _view(record: dict) -> dict:
     feedback = []
     if checked is None:
         status = "DRAFT" if any(answers.values()) else "NEW"
-    elif checked != _digest(answers):
+    elif checked != digest(answers):
         status = "STALE"
     else:
         feedback = _feedback(answers)
         status = "PASS" if all(item["ok"] for item in feedback) else "REVISE"
-    return {"revision": _digest(record), "answers": answers, "status": status, "feedback": feedback}
+    return {"revision": digest(record), "answers": answers, "status": status, "feedback": feedback}
 
 
-def _read(path: Path) -> dict:
+def read_draft(path: Path, lesson: str, fields, validate) -> dict:
+    """Read a self-check draft with the same file safeguards across the track."""
     try:
         modern_projects.directory(path.parent)
         try:
             info = path.lstat()
         except FileNotFoundError:
-            return {"answers": dict.fromkeys(_FIELDS, ""), "checked": None}
+            return {"answers": dict.fromkeys(fields, ""), "checked": None}
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-            raise TrackError(400, "S1 记录必须是独立的常规文件。")
+            raise TrackError(400, f"{lesson} 记录必须是独立的常规文件。")
         record = json.loads(modern_projects.read_file(path, 64 * 1024))
         if not isinstance(record, dict) or record.keys() != {"answers", "checked"}:
             raise ValueError
         checked = record["checked"]
         if checked is not None and (not isinstance(checked, str) or not re.fullmatch("stale|[a-f0-9]{64}", checked)):
             raise ValueError
-        return {"answers": _answers(record["answers"]), "checked": checked}
+        return {"answers": validate(record["answers"]), "checked": checked}
     except (OSError, ValueError, RecursionError, modern_projects.ProjectError) as exc:
-        raise TrackError(400, "无法安全读取 S1 记录，原文件已保留。请检查工作区。") from exc
+        raise TrackError(400, f"无法安全读取 {lesson} 记录，原文件已保留。请检查工作区。") from exc
+
+
+def _read(path: Path) -> dict:
+    return read_draft(path, "S1", _FIELDS, _answers)
 
 
 def load(workspace_root: Path) -> dict:
@@ -143,17 +148,17 @@ def submit(workspace_root: Path, action: str, payload: dict) -> dict:
     path = workspace_root / ".software-s1.json"
     with _LOCK:
         previous = _read(path)
-        if payload["revision"] != _digest(previous):
+        if payload["revision"] != digest(previous):
             raise TrackError(409, "另一页面已更新练习。请先复制你的改动，再重新打开 S1。")
         checked = previous["checked"]
         if action == "check":
-            checked = _digest(answers)
+            checked = digest(answers)
         elif checked is not None and answers != previous["answers"]:
             checked = "stale"
         record = {"answers": answers, "checked": checked}
         if record != previous:
             try:
-                modern_projects.atomic_write(path, _encode(record))
+                modern_projects.atomic_write(path, encode(record))
             except (OSError, modern_projects.ProjectError) as exc:
                 raise TrackError(500, "S1 记录保存失败，请检查可用空间和工作区权限。") from exc
         return _view(record)

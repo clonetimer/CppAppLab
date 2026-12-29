@@ -1296,9 +1296,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 #software-fields span { margin-left: 10px; font-size: 13px; font-weight: normal; color: var(--muted); }
 #software-fields textarea { display: block; resize: vertical; background: var(--field); color: var(--text); font-weight: normal; min-height: 56px; width: 100%; border: 1px solid var(--border); border-radius: 5px; margin: 6px 0 14px; padding: 8px 12px; }
 #software-fields textarea::placeholder { color: var(--subtle); }
-#software-feedback { background: var(--surface-2); padding: 12px; margin: 12px 0 18px; scroll-margin-block-start: 18px; }
-#software-feedback button { display: block; padding: 4px 0; text-align: left; font-size: 13px; background: transparent; border: 0; }
-#software-feedback button:hover { text-decoration: underline; }
+#software-feedback, #s3-feedback { background: var(--surface-2); padding: 12px; margin: 12px 0 18px; scroll-margin-block-start: 18px; }
+#software-feedback button, #s3-feedback button { display: block; padding: 4px 0; text-align: left; font-size: 13px; background: transparent; border: 0; }
+#software-feedback button:hover, #s3-feedback button:hover { text-decoration: underline; }
 .software-ok, .software-dialog[data-status="PASS"] #software-status { color: var(--green); }
 .software-revise, .software-dialog[data-status="REVISE"] #software-status { color: var(--amber); }
 .software-dialog[data-status="ERROR"] #software-status { color: var(--red); }
@@ -1332,22 +1332,22 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 #software-route li button:hover:not(:disabled) { background: var(--hover); color: var(--accent); }
 #software-route li button:disabled { opacity: 1; }
-#s2-lesson {
+#s2-lesson, #s3-lesson {
   min-width: 0; overflow: auto; overscroll-behavior: contain; padding: 22px 28px;
   font-size: 14px; line-height: 1.65; overflow-wrap: anywhere;
   --s2-code: Consolas, "Liberation Mono", monospace;
 }
 .s2-heading, .s2-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .s2-heading { justify-content: space-between; }
-#s2-title { font-size: 21px; margin: 0; }
-#s2-lesson p { margin: 9px 0; }
+#s2-title, #s3-title { font-size: 21px; margin: 0; }
+#s2-lesson p, #s3-lesson p { margin: 9px 0; }
 #s2-lesson ol { padding-left: 22px; }
-#s2-lesson pre, #s2-lesson code { font-family: var(--s2-code); }
-#s2-lesson pre { white-space: pre-wrap; margin: 8px 0; }
-#s2-lesson .software-note, #s2-lesson .software-example { margin: 12px 0; color: var(--muted); font-size: 13px; }
+#s2-lesson pre, #s2-lesson code, #s3-lesson pre, #s3-lesson code { font-family: var(--s2-code); }
+#s2-lesson pre, #s3-lesson pre { white-space: pre-wrap; margin: 8px 0; }
+#s2-lesson .software-note, #s3-lesson .software-note, #s2-lesson .software-example { margin: 12px 0; color: var(--muted); font-size: 13px; }
 #s2-lesson .software-example code { color: var(--text); }
 #s2-lesson #s2-requirements { font: inherit; padding: 10px 14px; background: var(--surface-2); }
-#s2-work { min-width: 0; padding: 0; border: 0; margin: 14px 0 0; }
+#s2-work, #s3-work { min-width: 0; padding: 0; border: 0; margin: 14px 0 0; }
 #s2-lesson button {
   font-size: 13px; border: 1px solid var(--border); border-radius: 4px;
   color: var(--text-soft); background: var(--surface); padding: 6px 10px;
@@ -1383,21 +1383,52 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 #s2-feedback { background: var(--surface-2); padding: 8px 12px; margin: 14px 0 8px; scroll-margin-top: 16px; }
 #s2-lesson #s2-feedback p { margin: 3px 0; font-size: 13px; }
 #s2-log { font-size: 12px; background: var(--editor); padding: 12px; max-height: 250px; overflow: auto; }
-#s2-status { margin-right: auto; overflow-wrap: anywhere; color: var(--muted); }
-#s2-footer[data-status="PASS"] #s2-status { color: var(--green); }
-#s2-footer[data-status="ERROR"] #s2-status { color: var(--red); }
-#s2-export { color: var(--accent); font-weight: 600; }
+#s2-status, #s3-status { margin-right: auto; overflow-wrap: anywhere; color: var(--muted); }
+#s2-footer[data-status="PASS"] #s2-status, #s3-footer[data-status="PASS"] #s3-status { color: var(--green); }
+#s2-footer[data-status="ERROR"] #s2-status, #s3-footer[data-status="ERROR"] #s3-status { color: var(--red); }
+#s2-export, #s3-export { color: var(--accent); font-weight: 600; }
 @media (max-width: 760px) {
-  #s2-lesson { padding: 14px 16px; }
-  #s2-title { font-size: 17px; }
+  #s2-lesson, #s3-lesson { padding: 14px 16px; }
+  #s2-title, #s3-title { font-size: 17px; }
   #s2-lesson button { min-height: 38px; padding-inline: 8px; }
   .s2-heading { gap: 2px; }
   .s2-git-grid { grid-template-columns: minmax(0, 1fr); }
   #s2-git { min-height: 220px; }
   .s2-tabs { display: grid; grid-template-columns: 1fr 1fr; }
   #s2-lesson .s2-tabs button { font-size: 12px; padding-inline: 3px; }
-  #s2-status { flex-basis: 100%; }
+  #s2-status, #s3-status { flex-basis: 100%; }
   #s2-lesson .s2-editor { padding: 10px; }
   #s2-lesson .s2-editor pre { white-space: pre-wrap; }
   .s2-editor input { min-width: 0; }
+}
+
+/* S3 renders the learner's decisions in an offline UML diagram. */
+.s3-ref { margin: 6px 0; color: var(--text-soft); }
+.s3-ref pre { padding: 10px 14px; background: var(--surface-2); font-size: 13px; }
+#s3-lesson #s3-requirements { font: inherit; }
+#s3-work legend, #s3-work h4 { padding: 0; font-size: 15px; font-weight: 650; margin: 0 0 9px; }
+.s3-picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.s3-behavior { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.s3-picks label { font-size: 13px; color: var(--text-soft); }
+.s3-picks select {
+  width: 100%; margin: 4px 0 0; padding: 8px 6px; font: inherit; border-radius: 5px;
+  color: var(--text); background: var(--field); border: 1px solid var(--border); cursor: pointer;
+}
+.s3-picks select:hover { border-color: var(--accent); }
+.s3-figure { margin: 14px 0 18px; padding: 12px; background: var(--surface-2); border-radius: 6px; }
+#s3-diagram { display: block; width: 100%; height: auto; }
+#s3-classes rect { fill: var(--surface); stroke: var(--subtle); }
+#s3-classes line { stroke: var(--border); }
+#s3-classes text { fill: var(--text-soft); text-anchor: middle; font-size: 12px; }
+#s3-classes .s3-role { fill: var(--muted); }
+#s3-classes .s3-class { fill: var(--text); font-size: 14px; font-weight: 650; }
+#s3-links path { stroke-width: 1.8; stroke-dasharray: 5 4; }
+.s3-figure figcaption { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 10px; color: var(--muted); font-size: 12px; }
+.s3-figure span:first-child { color: var(--accent); }
+.s3-figure span:nth-child(2) { color: var(--green); }
+#s3-preview { margin-top: 14px; padding: 2px 12px; border-left: 3px solid var(--accent); background: var(--selected); font-size: 13px; }
+#s3-footer[data-status="REVISE"] #s3-status { color: var(--amber); }
+@media (min-width: 761px) and (max-width: 946px), (max-width: 588px) {
+  .s3-picks { grid-template-columns: minmax(0, 1fr); }
+  .s3-figure { padding: 8px; }
 }

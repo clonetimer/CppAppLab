@@ -2,10 +2,11 @@
 
 ## 软件开发教学体系 R1
 
-在本分支的浏览器工作台打开「软件开发」，从 S1 个人任务管理软件开始。将用户诉求写成可以复现的验收场景，保存草稿，按检查反馈修改，最后导出需求规格。通过后进入 S2，补全 C++ 多文件工程，在新目录中构建并验证 Git 提交历史，下载可重建的项目。S 系列与 W1–W9 分开记录，不改变原有课程解锁条件。S3–S14 按顺序开发，尚未开放。
+在本分支的浏览器工作台打开「软件开发」，从 S1 个人任务管理软件开始。将用户诉求写成可以复现的验收场景，保存草稿，按检查反馈修改，最后导出需求规格。通过后进入 S2，补全 C++ 多文件工程，在新目录中构建并验证 Git 提交历史，下载可重建的项目。进入 S3 后，连接 UML 类图，推演正常新增、标题无效和存储失败三条路径，下载接口声明与设计说明。S 系列与 W1–W9 分开记录，不改变原有课程解锁条件。S4–S14 按顺序开发，尚未开放。
 
 - [学员路线和 S1 教程](course/software/ROADMAP.md)
 - [S2 工程创建、CMake 与 Git](course/software/S2.md)
+- [S3 UML、模块划分与接口设计](course/software/S3.md)
 - [开发计划与双平台验收要求](docs/SOFTWARE_DEVELOPMENT_R1.md)
 
 **CppAppLab** is a hands-on C++ learning and engineering-practice platform. It takes a learner from the first C++ program to maintainable systems software, concurrent programs, TCP services, and an HTTP/1.1 server.

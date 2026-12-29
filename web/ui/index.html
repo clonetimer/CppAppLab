@@ -330,11 +330,11 @@
     <div class="software-body">
       <details id="software-path" class="software-path" open>
         <summary>课程路线 · S1–S14</summary>
-        <p>S1 通过后可进入 S2。S3–S14 尚未开放。进度与 W 系列分开保存。</p>
+        <p>S1–S3 依次解锁。S4–S14 尚未开放。进度与 W 系列分开保存。</p>
         <ol id="software-route">
           <li id="s1-item" aria-current="step"><button type="button" id="s1-route"><b>S1</b>软件需求分析与功能分解</button></li>
           <li id="s2-item"><button type="button" id="s2-route" disabled><b>S2</b>工程创建、CMake、Git</button></li>
-          <li><b>S3</b>UML、模块划分与接口设计</li>
+          <li id="s3-item"><button type="button" id="s3-route" disabled><b>S3</b>UML、模块划分与接口设计</button></li>
           <li><b>S4</b>常用设计模式与解耦</li>
           <li><b>S5</b>Qt 基础与窗口开发</li>
           <li><b>S6</b>信号槽、事件与界面交互</li>
@@ -429,6 +429,7 @@
             </details>
           </section>
           <section id="s2-version" hidden>
+            <p class="software-note">此练习需要本机安装 Git 2.28 或更高版本。Windows 支持 Git for Windows 默认安装路径。可在终端用 <code>git --version</code> 查看版本。</p>
             <p>练习在分支上添加演示文件，合并后用一次新提交撤销该改动。每次验收都会创建独立仓库，原项目和你的 Git 设置保持不变。</p>
             <details class="software-example">
               <summary>为什么要切换分支、合并和撤销？</summary>
@@ -453,6 +454,66 @@
           </section>
         </fieldset>
       </article>
+      <article id="s3-lesson" hidden>
+        <header class="s2-heading">
+          <h3 id="s3-title" tabindex="-1">S3 · UML、模块划分与接口设计</h3>
+          <button id="s3-back" class="secondary-button" type="button">返回 S2</button>
+        </header>
+        <p>把 S2 的标题检查移到业务层。先用内存保存任务，以后换成数据库时，界面和新增规则都应保持不变。</p>
+        <details class="s3-ref">
+          <summary>查看 S1 需求和 S2 已通过的代码</summary>
+          <pre id="s3-requirements"></pre>
+          <strong>src/task.cpp</strong>
+          <pre id="s3-source"></pre>
+        </details>
+        <details class="s3-ref">
+          <summary>看例子 · 如何判断依赖和实现？</summary>
+          <p>假设订单服务调用 <code>INotifier.send()</code> 发通知，邮件和短信都能实现该接口。服务依赖通知接口，具体发送方式可以替换。</p>
+          <p>画图时，从调用者向它使用的类型画虚线开口箭头，从具体实现向接口画虚线空心三角。箭头指向源代码需要知道的类型，与运行时数据传递方向可能不同。</p>
+        </details>
+        <div id="s3-feedback" tabindex="-1" hidden></div>
+        <fieldset id="s3-work" disabled hidden>
+          <legend>1 · 确定模块之间的关系</legend>
+          <div class="s3-picks">
+            <label>TaskView 向谁提交标题？
+              <select name="view"><option value="">选择调用对象</option><option>MemoryStore</option><option>TaskService</option><option>ITaskStore</option></select>
+            </label>
+            <label>TaskService 通过谁写入？
+              <select name="service"><option value="">选择存储依赖</option><option>TaskView</option><option>MemoryStore</option><option>ITaskStore</option></select>
+            </label>
+            <label>MemoryStore 实现谁？
+              <select name="implementation"><option value="">选择实现目标</option><option>ITaskStore</option><option>TaskView</option><option>TaskService</option></select>
+            </label>
+          </div>
+          <figure class="s3-figure">
+            <svg id="s3-diagram" role="img" aria-label="任务管理类图" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <marker id="s3-dep" orient="auto" markerUnits="userSpaceOnUse" markerWidth="13" markerHeight="14" refX="11" refY="7">
+                  <path d="M1 1 L11 7 L1 13" fill="none" stroke="var(--accent)" stroke-width="1.7"/>
+                </marker>
+                <marker id="s3-real" orient="auto" markerUnits="userSpaceOnUse" markerWidth="15" markerHeight="16" refX="13" refY="8">
+                  <path d="M1 1 L13 8 L1 15 Z" fill="var(--surface)" stroke="var(--green)" stroke-width="1.6"/>
+                </marker>
+              </defs>
+              <g id="s3-classes"></g>
+              <g id="s3-links"></g>
+            </svg>
+            <figcaption><span>开口箭头表示依赖</span><span>空心三角表示实现</span>选择后更新连线，提交检查后判断对错。</figcaption>
+          </figure>
+          <h4>2 · 约定接口与失败行为</h4>
+          <p>用 <code>TaskService::add(const std::string&amp; title)</code> 返回 <code>AddResult</code>。界面要能区分添加成功、标题无效和保存失败。</p>
+          <div class="s3-picks s3-behavior">
+            <label>ITaskStore 应如何报告结果？
+              <select name="contract"><option value="">选择接口声明</option><option value="void">void save(const std::string&amp; title)</option><option value="bool">bool save(const std::string&amp; title)</option><option value="print">仅 print(title)</option></select>
+            </label>
+            <label>标题仅含空格时，业务层怎么办？
+              <select name="invalid"><option value="">选择处理策略</option><option value="write">先写入再提示</option><option value="accept">按正常任务新增</option><option value="reject">拒绝新增，不调用存储</option></select>
+            </label>
+          </div>
+          <div id="s3-preview" aria-live="polite"></div>
+          <p class="software-note">本课检查设计选择。通过后可下载含 S2 工程、UML 说明和 C++ 接口声明的 ZIP。具体实现留到 S4。</p>
+        </fieldset>
+      </article>
     </div>
     <footer class="software-footer" id="s1-footer">
       <span id="software-status" role="status"></span>
@@ -468,6 +529,14 @@
       <a id="s2-export" download="CppAppLab-S2.zip" hidden>下载工程 ZIP</a>
       <button id="s2-save" type="button" class="secondary-button" disabled>保存草稿</button>
       <button id="s2-check" type="button" class="primary-button" disabled>构建并检查</button>
+      <button id="s3-open" type="button" class="primary-button" hidden>进入 S3 →</button>
+    </footer>
+    <footer class="software-footer" id="s3-footer" hidden>
+      <span id="s3-status" role="status"></span>
+      <button id="s3-reload" type="button" class="secondary-button" hidden>重新读取</button>
+      <a id="s3-export" download="CppAppLab-S3.zip" hidden>下载设计 ZIP</a>
+      <button id="s3-save" type="button" class="secondary-button" disabled>保存草稿</button>
+      <button id="s3-check" type="button" class="primary-button" disabled>检查设计</button>
     </footer>
   </dialog>
 </body>

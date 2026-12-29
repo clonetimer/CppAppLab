@@ -38,9 +38,15 @@ import modern_cpp
 import modern_projects
 import software_track
 import s2_project
+import s3_project
 import wsl_handoff
 import source_transfer
 
+
+SOFTWARE_PROJECTS = {
+    "s2": (s2_project, "project.zip", "CppAppLab-S2-todo.zip"),
+    "s3": (s3_project, "design.zip", "CppAppLab-S3-design.zip"),
+}
 
 MAX_CATALOG_BYTES = 64 * 1024
 MAX_LESSON_BYTES = 64 * 1024
@@ -1831,15 +1837,18 @@ class CppAppLabRequestHandler(BaseHTTPRequestHandler):
                              software_track.specification(snapshot).encode("utf-8"),
                              attachment="CppAppLab-S1-requirements.md")
             return
-        if parts in (["software-track", "s2"], ["software-track", "s2", "project.zip"]):
+        if len(parts) >= 2 and parts[0] == "software-track" and parts[1] in SOFTWARE_PROJECTS:
+            lesson, path, filename = SOFTWARE_PROJECTS[parts[1]]
+            if parts[2:] not in ([], [path]):
+                raise ApiError(404, "Unknown software project resource.")
             try:
                 if len(parts) == 2:
-                    self._send_json(200, s2_project.load(self.server.workspace_root))
+                    self._send_json(200, lesson.load(self.server.workspace_root))
                 else:
                     revisions = parse_qs(urlsplit(self.path).query).get("revision", [])
-                    archive = s2_project.download(self.server.workspace_root,
-                                                  revisions[0] if len(revisions) == 1 else "")
-                    self._send_bytes(200, "application/zip", archive, attachment="CppAppLab-S2-todo.zip")
+                    archive = lesson.download(self.server.workspace_root,
+                                              revisions[0] if len(revisions) == 1 else "")
+                    self._send_bytes(200, "application/zip", archive, attachment=filename)
             except software_track.TrackError as exc:
                 raise ApiError(exc.status, str(exc)) from exc
             return
@@ -2121,12 +2130,12 @@ class CppAppLabRequestHandler(BaseHTTPRequestHandler):
                         raise ApiError(exc.status, str(exc)) from exc
                     self._send_json(200, result)
                     return
-                if (len(parts) == 4 and parts[:3] == ["api", "v1", "software-track"] or
-                        len(parts) == 5 and parts[:4] == ["api", "v1", "software-track", "s2"]):
+                if parts[:3] == ["api", "v1", "software-track"] and (
+                        len(parts) == 4 or len(parts) == 5 and parts[3] in SOFTWARE_PROJECTS):
                     if parts[-1] not in {"save", "check"}:
                         raise ApiError(404, "Unknown software course action.")
                     try:
-                        lesson = s2_project if len(parts) == 5 else software_track
+                        lesson = SOFTWARE_PROJECTS[parts[3]][0] if len(parts) == 5 else software_track
                         result = lesson.submit(self.server.workspace_root, parts[-1], self._read_json())
                     except software_track.TrackError as exc:
                         raise ApiError(exc.status, str(exc)) from exc

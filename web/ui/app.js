@@ -2956,6 +2956,227 @@
     }
   }
 
+  function showSoftwareLesson(number) {
+    ["software-lesson", "s2-lesson", "s3-lesson"].forEach((id, index) => {
+      const prefix = "s" + (index + 1);
+      const current = index + 1 === number;
+      $(id).hidden = $(prefix + "-footer").hidden = !current;
+      if (current) $(prefix + "-item").setAttribute("aria-current", "step");
+      else $(prefix + "-item").removeAttribute("aria-current");
+    });
+    if (number === 1) $("s3-route").disabled = true;
+    if (window.matchMedia("(max-width: 760px)").matches) $("software-path").open = false;
+  }
+
+  // A 2×2 layout also fits a phone. Each candidate arrow has its own endpoints
+  // so even reversed dependencies remain visible while exploring the design.
+  function drawTaskDiagram(answers) {
+    const diagram = $("s3-diagram");
+    const classes = $("s3-classes");
+    const links = $("s3-links");
+    const width = Math.max(300, Math.round(diagram.getBoundingClientRect().width));
+    const w = (width - Math.min(138, Math.round(width * 0.17)) - 4) / 2;
+    const right = width - w - 2;
+    diagram.setAttribute("viewBox", "0 0 " + width + " 235");
+    classes.replaceChildren();
+    links.replaceChildren();
+
+    function element(tag, attributes, text) {
+      const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+      for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+      if (text) node.textContent = text;
+      return node;
+    }
+    function box(x, y, name, role, operation) {
+      const group = element("g", { transform: "translate(" + x + " " + y + ")" });
+      group.append(
+        element("rect", { width: w, height: 82, rx: 5 }),
+        element("text", { x: w / 2, y: 19, class: "s3-role" }, role),
+        element("text", { x: w / 2, y: 39, class: "s3-class" }, name),
+        element("line", { x1: 0, y1: 49, x2: w, y2: 49 }),
+        element("text", { x: w / 2, y: 70 }, operation)
+      );
+      classes.append(group);
+    }
+    const save = { bool: "save(title): bool", void: "save(title): void", print: "print(title)" };
+    box(2, 2, "TaskView", "界面 · 提交标题", "显示结果");
+    box(right, 2, "TaskService", "业务 · 校验与新增", w < 165 ? "add(title)" : "add(title): AddResult");
+    box(2, 151, "MemoryStore", "存储 · 内存实现", "保存到内存");
+    box(right, 151, "ITaskStore", "«interface»", save[answers.contract] || "待约定存储接口");
+
+    const description = [];
+    function arrow(from, to, ends, realize = false) {
+      if (!to) return;
+      const [x1, y1, x2, y2] = ends[to];
+      links.append(element("path", {
+        d: "M" + x1 + " " + y1 + " L" + x2 + " " + y2,
+        stroke: realize ? "var(--green)" : "var(--accent)",
+        "marker-end": realize ? "url(#s3-real)" : "url(#s3-dep)"
+      }));
+      description.push(from + (realize ? " 实现 " : " 依赖 ") + to);
+    }
+    arrow("TaskView", answers.view, {
+      TaskService: [2 + w, 32, right, 32],
+      MemoryStore: [w * 0.35, 84, w * 0.35, 151],
+      ITaskStore: [w * 0.8, 84, right + w * 0.25, 151]
+    });
+    arrow("TaskService", answers.service, {
+      TaskView: [right, 60, 2 + w, 60],
+      MemoryStore: [right + w * 0.32, 84, w * 0.85, 151],
+      ITaskStore: [right + w * 0.56, 84, right + w * 0.56, 151]
+    });
+    arrow("MemoryStore", answers.implementation, {
+      TaskService: [w * 0.64, 151, right + w * 0.09, 84],
+      TaskView: [w * 0.61, 151, w * 0.61, 84],
+      ITaskStore: [2 + w, 192, right, 192]
+    }, true);
+    diagram.setAttribute("aria-label", description.join("，") || "任务管理类图，选择对象后显示关系");
+  }
+
+  function bindSoftwareDesign(reloadS1, openProject) {
+    const route = "/api/v1/software-track/s3";
+    const lesson = $("s3-lesson");
+    const fields = $("s3-work");
+    const inputs = [...fields.querySelectorAll("select")];
+    const feedback = $("s3-feedback");
+    const status = $("s3-status");
+    const download = $("s3-export");
+    const labels = { view: "界面依赖", service: "业务依赖", implementation: "存储实现",
+      contract: "接口声明", invalid: "无效标题" };
+    const messages = {
+      NEW: "先为三个模块选择依赖或实现对象",
+      EDITING: "修改尚未保存",
+      DRAFT: "设计草稿已保存",
+      REVISE: "点击反馈可定位到对应选项",
+      STALE: "上游内容已变更，请重新检查设计",
+      PASS: "S3 已通过，可下载设计"
+    };
+    let record = null;
+    let busy = false;
+    let dirty = false;
+    let error = "";
+
+    function answers() {
+      return Object.fromEntries(inputs.map(input => [input.name, input.value]));
+    }
+
+    function preview() {
+      const choices = answers();
+      drawTaskDiagram(choices);
+      const blank = {
+        reject: "返回 InvalidTitle，不写入。",
+        write: "先写入再报错，存储中会留下无效任务。",
+        accept: "按有效标题新增，任务列表可能出现空行。"
+      };
+      const failure = {
+        bool: "save 返回 false 时，add 可以返回 StorageError，成功时返回 Added。",
+        void: "void 没有返回值。若不使用异常或其他通道，服务无法判断写入结果。",
+        print: "打印标题无法告诉服务是否保存成功。"
+      };
+      const invalid = document.createElement("p");
+      const contract = document.createElement("p");
+      invalid.textContent = "输入三个空格 → " + (blank[choices.invalid] || "选择处理策略，观察是否写入。");
+      contract.textContent = "保存“交报告”失败 → " + (failure[choices.contract] || "选择接口声明，观察错误如何传回。");
+      $("s3-preview").replaceChildren(invalid, contract);
+    }
+
+    function render() {
+      const current = error ? "ERROR" : busy ? "LOADING" : dirty ? "EDITING" : record?.status;
+      lesson.dataset.status = $("s3-footer").dataset.status = current || "NEW";
+      status.textContent = error || messages[current] || "";
+      fields.hidden = !record;
+      fields.disabled = busy || !record;
+      $("s3-back").disabled = $("s2-route").disabled = $("s1-route").disabled = busy;
+      $("s3-reload").hidden = !error;
+      $("s3-save").disabled = busy || !dirty;
+      $("s3-check").disabled = busy || !record;
+      download.hidden = current !== "PASS";
+      if (download.hidden) download.removeAttribute("href");
+      else download.href = route + "/design.zip?revision=" + encodeURIComponent(record.revision);
+      feedback.hidden = busy || dirty || !!error || !record?.feedback.length;
+      if (record && !busy) preview();
+    }
+
+    async function request(action) {
+      if (busy || (action && !record)) return;
+      if (!action && dirty && !window.confirm("重新读取将替换未保存的设计，继续吗？")) return;
+      error = "";
+      busy = true;
+      render();
+      status.textContent = action === "check" ? "正在检查设计…" : action ? "正在保存…" : "正在读取…";
+      try {
+        const options = action ? { method: "POST", body: { revision: record.revision, answers: answers() } } : {};
+        const data = await api(route + (action ? "/" + action : ""), options);
+        $("s3-requirements").textContent = data.requirements;
+        $("s3-source").textContent = data.source;
+        for (const input of inputs) input.value = data.answers[input.name];
+        feedback.replaceChildren();
+        for (const item of data.feedback) {
+          const row = document.createElement("button");
+          row.type = "button";
+          row.className = item.ok ? "software-ok" : "software-revise";
+          row.textContent = (item.ok ? "✓ " : "待改 · ") + labels[item.field] + "　" + item.message;
+          row.addEventListener("click", () => inputs.find(input => input.name === item.field)?.focus());
+          feedback.append(row);
+        }
+        record = data;
+        dirty = false;
+      } catch (exc) {
+        error = exc.message + (dirty ? " 本页保留了当前改动。" : "");
+      } finally {
+        busy = false;
+        render();
+      }
+      if (action === "check" && $("software-dialog").open && !feedback.hidden) {
+        feedback.focus({ preventScroll: true });
+        feedback.scrollIntoView({ block: "start" });
+      }
+    }
+
+    function open() {
+      if ($("s2-lesson").hidden || $("s3-open").hidden) return;
+      showSoftwareLesson(3);
+      lesson.scrollTop = 0;
+      $("s3-title").focus({ preventScroll: true });
+      record = null;
+      $("s3-requirements").textContent = $("s3-source").textContent = "";
+      request("");
+    }
+    function back(destination) {
+      if (lesson.hidden || busy) return;
+      if (dirty && !window.confirm("离开 S3 会丢弃未保存的设计，确定离开吗？")) return;
+      dirty = false;
+      showSoftwareLesson(1);
+      if (destination === 1) reloadS1();
+      else openProject();
+    }
+
+    $("s3-open").addEventListener("click", open);
+    $("s3-route").addEventListener("click", open);
+    $("s1-route").addEventListener("click", () => back(1));
+    $("s2-route").addEventListener("click", () => back(2));
+    $("s3-back").addEventListener("click", () => back(2));
+    $("s3-save").addEventListener("click", () => request("save"));
+    $("s3-check").addEventListener("click", () => request("check"));
+    $("s3-reload").addEventListener("click", () => request(""));
+    fields.addEventListener("change", () => {
+      if (!record || busy) return;
+      dirty = inputs.some(input => input.value !== record.answers[input.name]);
+      render();
+    });
+    window.addEventListener("resize", () => {
+      if (!lesson.hidden && record) drawTaskDiagram(answers());
+    });
+    return {
+      retain() {
+        if (!busy && !dirty) return false;
+        if (record) preview();
+        return true;
+      },
+      unsaved() { return dirty; }
+    };
+  }
+
   // S2 edits fixed slots in the same templates the local CMake check builds.
   function bindSoftwareProject(reloadS1) {
     const lesson = $("s2-lesson");
@@ -3095,6 +3316,7 @@
       download.hidden = current !== "PASS";
       if (download.hidden) download.removeAttribute("href");
       else download.href = route + "/project.zip?revision=" + encodeURIComponent(record.revision);
+      $("s3-open").hidden = $("s3-route").disabled = download.hidden;
       status.textContent = error || messages[current] || "";
       feedback.hidden = dirty || busy || !!error || !record?.feedback.length;
       $("s2-output").hidden = feedback.hidden || !$("s2-log").textContent;
@@ -3145,17 +3367,9 @@
       }
     }
 
-    function showProject(active) {
-      $("software-lesson").hidden = $("s1-footer").hidden = active;
-      lesson.hidden = footer.hidden = !active;
-      $(active ? "s1-item" : "s2-item").removeAttribute("aria-current");
-      $(active ? "s2-item" : "s1-item").setAttribute("aria-current", "step");
-      if (window.matchMedia("(max-width: 760px)").matches) $("software-path").open = false;
-    }
-
     function openProject() {
-      if ($("s2-open").hidden || !lesson.hidden) return;
-      showProject(true);
+      if ($("s2-open").hidden || !$("software-lesson").hidden) return;
+      showSoftwareLesson(2);
       lesson.scrollTop = 0;
       $("s2-title").focus({ preventScroll: true });
       record = null;
@@ -3167,7 +3381,7 @@
       if (lesson.hidden || busy) return;
       if (dirty && !window.confirm("返回 S1 会丢弃未保存的工程改动，确定返回吗？")) return;
       dirty = false;
-      showProject(false);
+      showSoftwareLesson(1);
       reloadS1();
     }
 
@@ -3186,13 +3400,14 @@
       dirty = Object.entries(answers()).some(([key, value]) => value !== record.answers[key]);
       render();
     });
+    const design = bindSoftwareDesign(reloadS1, openProject);
     return {
       retain() {
-        if (dirty || busy) return true;
-        showProject(false);
+        if (dirty || busy || design.retain()) return true;
+        showSoftwareLesson(1);
         return false;
       },
-      unsaved() { return dirty; }
+      unsaved() { return dirty || design.unsaved(); }
     };
   }
 

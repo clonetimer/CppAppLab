@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import base64
-import hashlib
 import json
 from pathlib import Path
 import stat
@@ -12,21 +11,13 @@ import modern_projects
 import s2_build
 import s2_git
 import software_track
-from software_track import TrackError
+from software_track import TrackError, digest, encode
 
 _FIELDS = ("cmake", "header", "logic", "main", "git")
 _STATE = ".software-s2.json"
 _LIMIT = 1024 * 1024
 _LOCK = threading.Lock()
 _CHECK = threading.Lock()
-
-
-def _encode(value) -> bytes:
-    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
-
-
-def _digest(value) -> str:
-    return hashlib.sha256(_encode(value)).hexdigest()
 
 
 def _answers(data) -> dict:
@@ -49,7 +40,7 @@ def _read(path: Path) -> dict:
         if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
             raise ValueError
         data = json.loads(modern_projects.read_file(path, _LIMIT))
-        if not isinstance(data, dict) or data.pop("checksum", None) != _digest(data):
+        if not isinstance(data, dict) or data.pop("checksum", None) != digest(data):
             raise ValueError
         if set(data) != {"answers", "build", "git", "zip"} or not isinstance(data["zip"], str):
             raise ValueError
@@ -66,8 +57,8 @@ def _read(path: Path) -> dict:
 
 def _keys(s1: dict, answers: dict) -> tuple[str, str]:
     code = [answers[k] for k in _FIELDS if k != "git"]
-    build = _digest(["s2-v1", s1["revision"], s2_build.TEMPLATES, code])
-    return build, _digest([build, s2_git.SOLUTION, answers["git"]])
+    build = digest(["s2-v1", s1["revision"], s2_build.TEMPLATES, code])
+    return build, digest([build, s2_git.SOLUTION, answers["git"]])
 
 
 def _view(s1: dict, record: dict) -> dict:
@@ -87,7 +78,7 @@ def _view(s1: dict, record: dict) -> dict:
             break
         if phase == "git" and record["zip"]:
             status = "PASS"
-    return dict(revision=_digest([s1["revision"], record]), answers=answers, status=status,
+    return dict(revision=digest([s1["revision"], record]), answers=answers, status=status,
                 requirements=software_track.specification(s1), feedback=feedback,
                 templates=s2_build.TEMPLATES, options=s2_build.OPTIONS,
                 git_commands=sorted(s2_git.SOLUTION.splitlines()))
@@ -168,7 +159,7 @@ def submit(workspace_root: Path, action: str, payload: dict) -> dict:
             for phase, key in zip(("build", "git"), _keys(s1, answers)):
                 if record[phase] and record[phase]["key"] != key:
                     record[phase] = dict(record[phase], key="stale")
-        data = _encode(dict(record, checksum=_digest(record)))
+        data = encode(dict(record, checksum=digest(record)))
         if len(data) > _LIMIT:
             raise TrackError(413, "工程验收记录过大，原文件已保留。")
         try:

@@ -123,7 +123,10 @@ def _run(cmd: list[str], cwd: Path, env: dict, seconds: int, log: list[str]) -> 
         except subprocess.TimeoutExpired:
             if os.name == "nt":
                 try:
-                    subprocess.run([str(Path(env["SystemRoot"]) / "System32/taskkill.exe"),
+                    # A plain dict made from Windows os.environ has upper-case keys.
+                    # Use the case-insensitive host mapping to locate the system tool.
+                    system = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+                    subprocess.run([str(system / "System32/taskkill.exe"),
                                     "/PID", str(process.pid), "/T", "/F"],
                                    timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 except (OSError, subprocess.TimeoutExpired):

@@ -3368,7 +3368,7 @@
     }
 
     function openProject() {
-      if ($("s2-open").hidden || !$("software-lesson").hidden) return;
+      if ($("s2-open").hidden || $("software-lesson").hidden) return;
       showSoftwareLesson(2);
       lesson.scrollTop = 0;
       $("s2-title").focus({ preventScroll: true });

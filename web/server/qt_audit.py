@@ -13,7 +13,7 @@ OPTIONS = {
 TIPS = {
     9: {
         "cancel": ("发出取消请求", "此线程运行循环，没有启动事件循环。怎样设置工作线程可以主动查询的中断标志？"),
-        "poll": ("响应取消", "在每小段工作之前检查中断标志。线程还在循环里时，isFinished() 能为真吗？"),
+        "poll": ("响应取消", "每完成一小段工作就检查中断标志。线程还在循环里时，isFinished() 能为真吗？"),
         "launch": ("让界面继续响应", "启动工作线程后，要让点击处理函数尽快返回。立即等待线程结束时，谁来处理取消按钮？"),
     },
 }
@@ -65,7 +65,8 @@ $controls
 $result        layout->addLayout(notes);
 $plot        connect(startButton, &QPushButton::clicked, this, [this] { start(); });
         connect(cancelButton, &QPushButton::clicked, this, [this] {
-            if (!worker_) return;
+            // The work can be over while its completion is still in the GUI queue.
+            if (!running() || progress->value() == progress->maximum()) return;
             cancelButton->setEnabled(false);
             state->setText(QStringLiteral("正在取消…"));
             requestStop(worker_);
@@ -108,13 +109,16 @@ $clear        const int total = int(titles.size());
             for (const auto& title : titles) {
                 // Artificial pacing for the lesson. Check again between short slices.
                 for (int tick = 0; tick < qBound(1, 240 / total, 16); ++tick) {
-                    __poll__
                     QThread::msleep(10);
+                    __poll__
                 }
                 const int units = int(title.trimmed().size());
                 ++done;
                 QMetaObject::invokeMethod(this, [this, done, units, total] {
-                    state->setText(QStringLiteral("正在检查 %1 / %2 · 长度 %3").arg(done).arg(total).arg(units));
+                    if (cancelButton->isEnabled()) {
+                        state->setText(QStringLiteral("正在检查 %1 / %2 · 长度 %3").arg(done).arg(total).arg(units));
+                    }
+                    if (done == total) cancelButton->setEnabled(false);
 $sample                    progress->setValue(done);
                 }, Qt::QueuedConnection);
             }
@@ -221,6 +225,22 @@ $reset    CHECK(restart, spinUntil([&] { return !panel.busy(); }) && panel.progr
     CHECK(restart, panel.state->text() == QStringLiteral("已完成 8 / 8") && memory.titles().size() == 8);
 $complete    window.list->scrollToTop();
     CHECK(snapshot, snapshot(window));
+
+    // Hold GUI events until the last result and finished signal are already queued.
+    {
+        TaskWindow one(service, {titles.first()});
+        AuditPanel pending(one);
+        pending.startButton->click();
+        QElapsedTimer timer;
+        timer.start();
+        while (pending.running() && timer.elapsed() < 4000) QThread::msleep(2);
+        CHECK(late, !pending.running() && pending.busy());
+        const auto before = pending.state->text();
+        pending.cancelButton->click();
+        CHECK(late, pending.state->text() == before);
+        CHECK(late, spinUntil([&] { return !pending.busy(); }));
+        CHECK(late, pending.state->text() == QStringLiteral("已完成 1 / 1"));
+    }
 
     // Destruction with a live worker must neither deadlock nor deliver a stale callback.
     {

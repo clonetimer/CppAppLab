@@ -2,9 +2,9 @@
 
 ## 软件开发教学体系 R1
 
-打开本分支浏览器工作台中的「软件开发」，从一句用户需求出发，逐步做出能在本机保存任务的 Qt 桌面软件。S1–S8 依次解锁，S9–S14 尚未开放。软件开发练习单独保存，不改变 W1–W9 的进度和解锁条件。
+打开本分支浏览器工作台中的「软件开发」，从一句用户需求出发，逐步做出能在本机保存任务的 Qt 桌面软件。S1–S11 依次解锁，S12–S14 尚未开放。软件开发练习单独保存，不改变 W1–W9 的进度和解锁条件。
 
-S1–S4 完成需求分析、Git 工程、接口设计和业务测试。S5–S8 接入 Qt 窗口、新增交互、SQLite、设置和日志。通过检查后可查看真实 Qt 窗口截图，下载含 C++ 源码、测试、需求、设计和原始 Git 历史的 ZIP。要在本机操作窗口，请按对应课程步骤构建并运行 `todo_desktop`。
+S1–S4 完成需求分析、Git 工程、接口设计和业务测试。S5–S8 接入 Qt 窗口、新增交互、SQLite、设置和日志。S9–S11 增加可取消的后台标题检查、实时长度图和可选的重复检查插件。通过检查后可查看真实 Qt 窗口截图，下载含 C++ 源码、测试、需求、设计和原始 Git 历史的 ZIP。要在本机操作窗口，请按对应课程步骤构建并运行 `todo_desktop`。
 
 - [学员路线和 S1 教程](course/software/ROADMAP.md)
 - [S2 工程创建、CMake 与 Git](course/software/S2.md)
@@ -14,6 +14,9 @@ S1–S4 完成需求分析、Git 工程、接口设计和业务测试。S5–S8 
 - [S6 信号槽、事件与界面交互](course/software/S6.md)
 - [S7 SQLite 与数据管理](course/software/S7.md)
 - [S8 配置、日志与异常处理](course/software/S8.md)
+- [S9 多线程与界面响应](course/software/S9.md)
+- [S10 图表与实时数据可视化](course/software/S10.md)
+- [S11 插件化与模块扩展](course/software/S11.md)
 - [开发计划与双平台验收要求](docs/SOFTWARE_DEVELOPMENT_R1.md)
 
 **CppAppLab** is a hands-on C++ learning and engineering-practice platform. It takes a learner from the first C++ program to maintainable systems software, concurrent programs, TCP services, and an HTTP/1.1 server.
@@ -47,7 +50,7 @@ The [Windows x64 RC.5](https://github.com/clonetimer/CppAppLab/releases/tag/v0.1
 
 For the R1 source preview, build the engine in `build` on Ubuntu or with native MinGW-w64 UCRT64 on Windows. From the checkout, run `python3 web/server/cppapplab_web.py --open-browser` on Ubuntu or `python web/server/cppapplab_web.py --open-browser` on Windows. Keep the compiler runtime on PATH. S1 uses only the local workbench and Python standard library. S2 uses CMake 3.18+, GCC, Git 2.28+ and the native build backend (Ninja on Windows, Make on Ubuntu). S3 adds no tools. S4 uses CTest from the same CMake installation and has no GoogleTest dependency.
 
-S5–S8 require Qt 6.2+ development tools. Run the workbench from the same compiler environment as the [Qt build](course/software/S5.md). On Windows use an MSYS2 UCRT64 toolchain with Qt 6 Base and a Simplified Chinese font such as Microsoft YaHei. On Ubuntu install `fonts-noto-cjk libgl-dev libgl1-mesa-dev qt6-base-dev`. S7 and S8 also need the Qt SQLite driver (`libqt6sql6-sqlite` on Ubuntu). The workbench checks widgets offscreen. Launching the exported program interactively needs a graphical session.
+S5–S11 require Qt 6.2+ development tools. Run the workbench from the same compiler environment as the [Qt build](course/software/S5.md). On Windows use an MSYS2 UCRT64 toolchain with Qt 6 Base and a Simplified Chinese font such as Microsoft YaHei. On Ubuntu install `fonts-noto-cjk libgl-dev libgl1-mesa-dev qt6-base-dev`. S7–S11 also need the Qt SQLite driver (`libqt6sql6-sqlite` on Ubuntu). S9–S11 use the same Qt modules. The chart uses QPainter and the optional plugin is built from included C++ sources. The workbench checks widgets offscreen. Launching the exported program interactively needs a graphical session.
 
 ## Development
 

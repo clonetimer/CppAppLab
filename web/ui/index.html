@@ -706,7 +706,7 @@ settings.setValue(key, enabled);</pre>
           <summary>怎样判断插件可用，传入哪些数据？</summary>
           <p>宿主用 <code>QPluginLoader</code> 读取随工程构建的插件元数据，核对完整接口标识 <code>org.cppapplab.TaskBook.DuplicateCounter/1.0</code>，再通过约定的接口调用插件。版本号用于区分接口契约，不能证明插件来源可信。仅使用本工程自带的模块。</p>
           <p>传入整轮标题快照。插件去掉两端空白，保留内部空格并区分大小写。每组的第一条不计入重复项。</p>
-          <p>依次输入 <code>A</code>、<code class="qt-quoted"> A </code>、<code>a</code>、<code>A</code>。第 2、4 项与第 1 项重复，第 3 项大小写不同。点击“检查标题”，应看到“重复标题 2 项”。</p>
+          <p>假设列表只有四项，依次为 <code>A</code>、<code class="qt-quoted"> A </code>、<code>a</code>、<code>A</code>。第 2、4 项与第 1 项重复，第 3 项大小写不同。点击“检查标题”，完成后应看到“重复标题 2 项”。</p>
         </details>
         <details class="s3-ref">
           <summary>如何验证插件缺失和版本不符？</summary>

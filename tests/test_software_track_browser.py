@@ -381,6 +381,8 @@ def exercise_desktop(page, base, images, document):
                 print(f"[PASS] S{n} exported desktop widget and SQLite restart on {platform}", flush=True)
                 if n == 11:
                     module = build / "task_plugins" / ("task_duplicates.dll" if os.name == "nt" else "task_duplicates.so")
+                    assert module.is_file() and not list(module.parent.glob("test_*"))
+                    assert (build / "test_plugins").is_dir()
                     parked = module.with_suffix(".disabled")
                     module.rename(parked)
                     try:

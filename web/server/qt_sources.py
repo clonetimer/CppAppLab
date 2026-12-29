@@ -240,8 +240,6 @@ _SQL_END = """    } // Destroy the original window, service and database connect
     reader.start(app.applicationFilePath(), {"--reload", folder});
     CHECK(reload, reader.waitForFinished(15000));
     CHECK(reload, reader.exitStatus() == QProcess::NormalExit && reader.exitCode() == 0);
-    return 0;
-}
 """
 
 _PREFERENCES = """        bindPreferences(window, store);
@@ -296,7 +294,9 @@ def files(stage: int) -> dict[str, str]:
         # First keep the S8 temporary database and independent reload assertions.
         # Run the new checks once in the parent, not in the reload subprocess.
         tests = header + tests.replace("int main(", checks + "int main(")
-        tests = tests.removesuffix("    return 0;\n}\n") + execute + "    return checkAudit();\n}\n"
+        tests += execute + "    return checkAudit();\n}\n"
+    elif stage >= 7:
+        tests += "    return 0;\n}\n"
     return {"src/desktop.cpp": main, "tests/desktop_test.cpp": tests}
 
 

@@ -58,7 +58,7 @@ inline QString moduleName(Module module) {
 
 inline QFileInfo moduleFile(Module module) {
     const QDir host(QCoreApplication::applicationDirPath());
-    const QFileInfo folder(host.filePath("task_plugins"));
+    const QFileInfo folder(host.filePath(module == Module::Bundled ? "task_plugins" : "test_plugins"));
     if (!folder.isDir() || folder.isSymLink()) return {};
 #ifdef Q_OS_WIN
     const auto suffix = QStringLiteral(".dll");
@@ -154,28 +154,28 @@ class Incompatible final : public QObject {
 
 CMAKE = r"""
 # Build a loadable module, not a linked dependency of the desktop executable.
-set(plugin_dir "${CMAKE_CURRENT_BINARY_DIR}/task_plugins")
+set(host_dir "${CMAKE_CURRENT_BINARY_DIR}")
 if(CMAKE_CONFIGURATION_TYPES)
-    set(plugin_dir "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/task_plugins")
+    set(host_dir "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
 endif()
-function(add_task_plugin name source)
+function(add_task_plugin name source directory)
     add_library(${name} MODULE ${source})
     target_include_directories(${name} PRIVATE src)
     target_link_libraries(${name} PRIVATE Qt6::Core)
     target_compile_features(${name} PRIVATE cxx_std_17)
     set_target_properties(${name} PROPERTIES AUTOMOC ON PREFIX ""
-        LIBRARY_OUTPUT_DIRECTORY "${plugin_dir}"
-        RUNTIME_OUTPUT_DIRECTORY "${plugin_dir}")
+        LIBRARY_OUTPUT_DIRECTORY "${host_dir}/${directory}"
+        RUNTIME_OUTPUT_DIRECTORY "${host_dir}/${directory}")
 endfunction()
 
-add_task_plugin(task_duplicates plugins/duplicates.cpp)
+add_task_plugin(task_duplicates plugins/duplicates.cpp task_plugins)
 add_dependencies(todo_desktop task_duplicates)
 if(BUILD_TESTING)
     target_compile_definitions(desktop_test PRIVATE TASKBOOK_PLUGIN_TEST)
-    add_task_plugin(test_old tests/incompatible.cpp)
+    add_task_plugin(test_old tests/incompatible.cpp test_plugins)
     target_compile_definitions(test_old PRIVATE TASKBOOK_OLD_MODULE)
-    add_task_plugin(test_wrong_type tests/incompatible.cpp)
-    file(GENERATE OUTPUT "${plugin_dir}/test_damaged${CMAKE_SHARED_MODULE_SUFFIX}"
+    add_task_plugin(test_wrong_type tests/incompatible.cpp test_plugins)
+    file(GENERATE OUTPUT "${host_dir}/test_plugins/test_damaged${CMAKE_SHARED_MODULE_SUFFIX}"
         CONTENT "Invalid module for the negative test")
     add_dependencies(desktop_test task_duplicates test_old test_wrong_type)
 endif()

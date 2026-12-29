@@ -13,7 +13,7 @@ import s4_project
 from software_track import TrackError, digest, read_project, write_project
 
 # Limit native compilers without holding a state lock across a build. Nested reads
-# only go backwards (S8 to S4), never from a prerequisite to its dependants.
+# only go backwards to prerequisites, never to dependent lessons.
 _BUILD = threading.Lock()
 
 

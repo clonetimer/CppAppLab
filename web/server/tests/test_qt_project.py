@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+from itertools import product
 from pathlib import Path
 import re
 import sys
@@ -47,6 +48,27 @@ def previous_zip(files):
 
 
 class DesktopBuildTests(unittest.TestCase):
+    def test_all_eight_variants_are_distinct_and_only_extend_the_current_lesson(self):
+        for stage in (9, 10, 11):
+            options = qt_build.OPTIONS[stage]
+            edited = qt_build.filename(stage)
+            baseline = qt_build.sources(stage, good(stage))
+            self.assertEqual("src/length_chart.hpp" in baseline, stage >= 10)
+            self.assertEqual("plugins/duplicates.cpp" in baseline, stage == 11)
+            self.assertEqual("tests/incompatible.cpp" in baseline, stage == 11)
+            self.assertEqual("src/duplicate_counter.hpp" in baseline, stage == 11)
+            self.assertEqual("checkPlugin()" in baseline["tests/desktop_test.cpp"], stage == 11)
+            self.assertIn("return checkAudit();", baseline["tests/desktop_test.cpp"])
+            self.assertNotIn("Qt6::Charts", baseline["CMakeLists.txt"])
+            variants = set()
+            for choices in product(*options.values()):
+                files = qt_build.sources(stage, dict(zip(options, choices)))
+                code = files.pop(edited)
+                self.assertNotRegex(code, r"__\w+__")
+                self.assertEqual(files, {name: data for name, data in baseline.items() if name != edited})
+                variants.add(code)
+            self.assertEqual(len(variants), 8)
+
     def test_each_option_changes_only_its_slot_and_prior_lessons_remain_complete(self):
         for stage, fields in FIELDS.items():
             with self.subTest(stage=stage):
@@ -340,6 +362,25 @@ class DesktopProjectTests(unittest.TestCase):
         self.assertEqual(self.lessons[6].load(self.root), draft)
         self.verify.side_effect = None
         self.assertEqual(self.submit(6)["status"], "PASS")
+
+    def test_changing_the_worker_while_verifying_plugin_preserves_the_new_draft(self):
+        views = {n: self.submit(n) for n in FIELDS}
+
+        def edit_predecessor(stage, answers):
+            self.assertEqual(stage, 11)
+            self.submit(9, "save", launch="")
+            return PASSED
+
+        self.verify.side_effect = edit_predecessor
+        self.rejected(409, self.submit, 11)
+        self.assertEqual(self.lessons[9].load(self.root)["answers"]["launch"], "")
+        self.assertEqual(self.lessons[8].load(self.root), views[8])
+        for n in (10, 11):
+            for read in (self.lessons[n].preview, self.lessons[n].download):
+                self.rejected(409, read, self.root, views[n]["revision"])
+        self.verify.side_effect = None
+        self.submit(9)
+        self.assertEqual(self.lessons[11].load(self.root)["status"], "PASS")
 
 
 if __name__ == "__main__":

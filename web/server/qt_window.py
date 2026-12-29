@@ -38,6 +38,7 @@ _WINDOW = Template("""#pragma once
 
 #include "task_design.hpp"
 
+#include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
@@ -95,6 +96,17 @@ private:
     }
 $add_task
     void applyStyle() {
+#ifdef Q_OS_WIN
+        // An English Windows session can default to a Japanese fallback for Han text.
+        const auto installed = QFontDatabase::families();
+        for (const auto* name : {"Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC",
+                                 "Noto Sans SC", "DengXian", "SimSun"}) {
+            if (installed.contains(name, Qt::CaseInsensitive)) {
+                setFont(QFont(name));
+                break;
+            }
+        }
+#endif
         setStyleSheet(R"(
             QWidget#taskWindow { background: #f4f7fc; }
             QLabel, QCheckBox { color: #52647d; font-size: 14px; }

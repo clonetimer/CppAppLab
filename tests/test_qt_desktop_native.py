@@ -1,4 +1,5 @@
 """Exercise each defective Qt implementation with the native compiler and CTest."""
+import base64
 from pathlib import Path
 import sys
 
@@ -14,7 +15,6 @@ def main():
         valid = qt_build.correct(options)
         passed = qt_build.verify(stage, valid)
         assert passed["ok"], passed
-        import base64
         (out / f"S{stage}-native.png").write_bytes(base64.b64decode(passed["png"], validate=True))
         print(f"[PASS] S{stage} desktop and prior contracts", flush=True)
         for key, choices in options.items():

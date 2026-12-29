@@ -47,7 +47,7 @@ The [Windows x64 RC.5](https://github.com/clonetimer/CppAppLab/releases/tag/v0.1
 
 For the R1 source preview, build the engine in `build` on Ubuntu or with native MinGW-w64 UCRT64 on Windows. From the checkout, run `python3 web/server/cppapplab_web.py --open-browser` on Ubuntu or `python web/server/cppapplab_web.py --open-browser` on Windows. Keep the compiler runtime on PATH. S1 uses only the local workbench and Python standard library. S2 uses CMake 3.18+, GCC, Git 2.28+ and the native build backend (Ninja on Windows, Make on Ubuntu). S3 adds no tools. S4 uses CTest from the same CMake installation and has no GoogleTest dependency.
 
-S5–S8 require Qt 6.2+ development tools. Run the workbench from the same compiler environment as the [Qt build](course/software/S5.md). On Windows use an MSYS2 UCRT64 toolchain with Qt 6 Base. On Ubuntu install `libgl-dev libgl1-mesa-dev qt6-base-dev`. S7 and S8 also need the Qt SQLite driver (`libqt6sql6-sqlite` on Ubuntu). The workbench checks widgets offscreen. Launching the exported program interactively needs a graphical session.
+S5–S8 require Qt 6.2+ development tools. Run the workbench from the same compiler environment as the [Qt build](course/software/S5.md). On Windows use an MSYS2 UCRT64 toolchain with Qt 6 Base and a Simplified Chinese font such as Microsoft YaHei. On Ubuntu install `fonts-noto-cjk libgl-dev libgl1-mesa-dev qt6-base-dev`. S7 and S8 also need the Qt SQLite driver (`libqt6sql6-sqlite` on Ubuntu). The workbench checks widgets offscreen. Launching the exported program interactively needs a graphical session.
 
 ## Development
 

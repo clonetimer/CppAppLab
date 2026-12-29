@@ -349,8 +349,8 @@ def exercise_desktop(page, base, images, document):
         page.screenshot(path=images / f"S{n}-mobile.png")
         page.set_viewport_size({"width": 1366, "height": 768})
         print(f"[PASS] S{n} draft, native Qt screenshot, CTest and exported project", flush=True)
-    if not page.locator("#software-path").evaluate("el => el.open"):
-        page.locator("#software-path summary").click()
+    # The media-query change event reopens the route after the desktop resize.
+    expect(page.locator("#software-path")).to_have_js_property("open", True)
     page.locator("#s1-route").click()
     expect(page.locator("#software-lesson")).to_be_visible()
     return links

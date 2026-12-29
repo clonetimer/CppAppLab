@@ -128,6 +128,10 @@ class DesktopBuildTests(unittest.TestCase):
                     self.assertFalse(report["ok"])
                     self.assertEqual(report["png"], "")
                 status, image = 1, base64.b64decode(IMAGE)
+                output = "[FAIL] font: test\n[FAIL] snapshot: snapshot(window)"
+                report = qt_build.verify(stage, good(stage))
+                self.assertFalse(report["ok"])
+                self.assertIn("简体中文字体", report["message"])
                 for field, (label, _) in qt_build.TIPS[stage].items():
                     output = f"[FAIL] {field}: condition"
                     report = qt_build.verify(stage, good(stage))

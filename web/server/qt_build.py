@@ -119,6 +119,8 @@ def verify(stage: int, answers: dict) -> dict:
                     return result(False, f"{label}未通过。{hint}")
                 if field == "database" or "QSQLITE" in out + err:
                     return result(False, "无法使用临时 SQLite 库。请检查 QSQLITE 驱动和目录写入权限。")
+                if field == "font":
+                    return result(False, "窗口缺少简体中文字符。Windows 请安装简体中文字体，Ubuntu 请安装 fonts-noto-cjk。")
                 return result(False, "桌面测试未通过。请检查日志中的控件行为或 Qt 平台插件。")
             if any(test not in out for test in ("service.contracts", "cli.add", f"desktop.s{stage}")):
                 return result(False, "缺少指定的服务、命令行或桌面测试，请检查 CTest 配置。")
@@ -131,7 +133,7 @@ def verify(stage: int, answers: dict) -> dict:
             evidence = {
                 5: "列表顺序、只读模式和任务数",
                 6: "点击与回车、空白校验和写入失败保留输入",
-                7: "原文写入、失败回滚和新进程重读顺序",
+                7: "原文写入、写入失败时保留原记录和新进程重读顺序",
                 8: "紧凑模式恢复、原有记录和连续两次失败日志",
             }[stage]
             return result(True, f"{evidence}均已验证。下图来自编译后的 Qt 窗口。", image)

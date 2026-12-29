@@ -646,7 +646,7 @@ settings.setValue(key, enabled);</pre>
       <template id="qt-practice">
         <details class="s3-ref">
           <summary>准备开发环境与运行源码</summary>
-          <p>验收和本地构建需要 CMake、C++17 编译器与 Qt 6.2 或更高版本的 Qt 6 Widgets。Windows 请使用与 UCRT64 编译器匹配的 Qt。Ubuntu 22.04 / 24.04 可安装 <code>libgl-dev libgl1-mesa-dev qt6-base-dev</code>。</p>
+          <p>验收和本地构建需要 CMake、C++17 编译器与 Qt 6.2 或更高版本的 Qt 6 Widgets。Windows 请使用与 UCRT64 编译器匹配的 Qt，并确认系统有简体中文字体。Ubuntu 22.04 / 24.04 可安装 <code>fonts-noto-cjk libgl-dev libgl1-mesa-dev qt6-base-dev</code>。</p>
           <p data-sql>本课还需要 Qt 6 SQL 模块和 QSQLITE 驱动。Ubuntu 可安装 <code>libqt6sql6-sqlite</code>。CTest 使用临时数据库模拟故障，不会改动个人任务。</p>
           <p>下载的是源码工程。解压到新目录，在含 <code>CMakeLists.txt</code> 的根目录用单配置生成器构建。</p>
           <p>Windows 在原生 UCRT64 环境中给首行追加 <code>-G Ninja</code>。Ubuntu 可以使用默认生成器。</p>

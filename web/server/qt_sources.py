@@ -60,7 +60,9 @@ inline void bindPreferences(TaskWindow& window, SqliteStore& store) {
 
 _COMMON = """#include "task_window.hpp"
 #include <QApplication>
+#include <QGlyphRun>
 #include <QPixmap>
+#include <QTextLayout>
 #include <iostream>
 
 #define CHECK(key, condition) do { if (!(condition)) { \\
@@ -77,6 +79,23 @@ static bool matches(TaskWindow& window, const QStringList& expected) {
 static bool snapshot(TaskWindow& window) {
     window.show();
     QApplication::processEvents();
+    // Inspect shaped glyphs, including Qt's font fallback, before saving a preview.
+    const auto sample = QStringLiteral("我的任务项紧凑模式输入新任务归还图书整理项目笔记提交周报");
+    for (const auto& font : {window.list->font(), window.countLabel->font()}) {
+        QTextLayout layout(sample, font);
+        layout.beginLayout();
+        auto line = layout.createLine();
+        if (line.isValid()) line.setLineWidth(4096);
+        layout.endLayout();
+        const auto runs = layout.glyphRuns();
+        if (runs.isEmpty()) return false;
+        for (const auto& run : runs) {
+            if (run.glyphIndexes().contains(0)) {
+                std::cerr << "[FAIL] font: " << font.family().toStdString() << std::endl;
+                return false;
+            }
+        }
+    }
     return window.grab().save("preview.png");
 }
 

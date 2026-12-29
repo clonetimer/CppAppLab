@@ -1,4 +1,4 @@
-"""Offline S5–S8 checks for project state, source selection and desktop build evidence."""
+"""Offline S5–S11 checks for project state, source selection and desktop build evidence."""
 from __future__ import annotations
 
 import base64
@@ -21,7 +21,9 @@ from software_track import TrackError
 
 
 FIELDS = {5: ("populate", "readonly", "count"), 6: ("click", "enter", "commit"),
-          7: ("bind", "exec", "order"), 8: ("read", "write", "log")}
+          7: ("bind", "exec", "order"), 8: ("read", "write", "log"),
+          9: ("cancel", "poll", "launch"), 10: ("retain", "ratio", "project"),
+          11: ("fallback", "version", "invoke")}
 IMAGE = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 PASSED = dict(ok=True, message="通过", log="desktop_test", png=IMAGE)
 KEPT = {
@@ -54,7 +56,8 @@ class DesktopBuildTests(unittest.TestCase):
                 self.assertEqual(set(qt_build.TIPS[stage]), set(fields))
                 answers = good(stage)
                 correct = qt_build.sources(stage, answers)
-                path = "src/task_window.hpp" if stage < 7 else "src/task_storage.hpp"
+                path = {9: "src/audit_panel.hpp", 10: "src/length_chart.hpp", 11: "src/duplicate_check.hpp"}.get(
+                    stage, "src/task_window.hpp" if stage < 7 else "src/task_storage.hpp")
                 self.assertEqual(qt_build.filename(stage), path)
                 self.assertEqual("src/task_storage.hpp" in correct, stage >= 7)
                 self.assertEqual("Qt6::Sql" in correct["CMakeLists.txt"], stage >= 7)
@@ -193,7 +196,7 @@ class DesktopProjectTests(unittest.TestCase):
                 failed = self.submit(stage, **{key: lesson.options[key][1]})
                 self.assertEqual(failed["status"], "REVISE")
                 self.assertEqual(failed["feedback"][0]["log"], "[FAIL] " + key)
-                if stage < 8:
+                if stage < 11:
                     self.rejected(409, self.lessons[stage + 1].load, self.root)
                 for read in (lesson.preview, lesson.download):
                     self.rejected(409, read, self.root, failed["revision"])

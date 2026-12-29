@@ -1316,6 +1316,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   #software-fields label:has(input) { padding-block: 10px; }
   .software-dialog .guide-heading, .software-footer { gap: 8px; padding: 9px 12px; }
   .software-footer button, .software-dialog .guide-heading button { padding: 9px 11px; }
+  .qt-footer button { padding-inline: 8px; }
   #software-status { flex-basis: 100%; }
 }
 @media (max-width: 365px) {
@@ -1437,7 +1438,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 /* S4 leaves the entire implementation visible around the editable lines. */
 #s4-lesson ol { padding-left: 22px; }
 #s4-work legend { margin-bottom: 0; }
-:is(#s4-files, .qt-files) { margin: 10px 0 14px; }
+#s4-files, .qt-files { margin: 10px 0 14px; }
 #s4-files pre { margin: 0; }
 .s4-slot { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; margin: 6px 0 6px 4ch; }
 .s4-slot input { min-width: 0; margin: 0; }
@@ -1451,7 +1452,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .s4-slot .s2-options span { font: 13px/1.5 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; color: var(--text-soft); }
 #s4-feedback p, .qt-feedback p { margin: 0; font-size: 13px; }
 @media (max-width: 760px) {
-  :is(#s4-files, .qt-files) { padding: 10px; }
+  #s4-files, .qt-files { padding: 10px; }
   .s4-slot { margin-inline-start: 0; }
   .s4-slot button { min-height: 38px; }
 }
@@ -1465,3 +1466,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .qt-window { margin: 12px 0; padding: 12px; background: var(--surface-2); border-radius: 6px; }
 .qt-window figcaption { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
 .qt-window img { display: block; width: auto; max-width: 100%; max-height: 420px; margin-inline: auto; border-radius: 4px; }
+
+/* S10 links the scaling calculation to one point in an example series. */
+#s10-example { margin: 10px 0; padding: 12px; border-radius: 6px; background: var(--surface-2); text-align: center; }
+#s10-example svg { display: block; width: 100%; max-width: 380px; margin: 0 auto 10px; }
+#s10-example path { fill: none; stroke: var(--border); }
+#s10-example text { fill: var(--muted); text-anchor: middle; font-size: 12px; }
+#s10-example polyline { fill: none; stroke: var(--accent); stroke-width: 2px; }
+#s10-example circle { fill: var(--accent); }
+#s10-example #s10-point { fill: var(--green); stroke: var(--surface); stroke-width: 1.5px; }
+#s10-example [role=group] { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; }
+#s10-example button {
+  background: var(--surface); color: var(--accent); border: 1px solid var(--border); border-radius: 4px;
+  min-width: 40px; min-height: 36px;
+}
+#s10-example button:hover, #s10-example button[aria-pressed="true"] { background: var(--selected); border-color: var(--accent); }
+#s10-example figcaption { margin-top: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }

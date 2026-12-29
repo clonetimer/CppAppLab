@@ -3205,9 +3205,29 @@
     }
   }
 
+  // This numeric example is independent of the submitted code and the
+  // screenshot captured by the Qt executable during verification.
+  function bindLengthExample() {
+    const chart = $("s10-example");
+    const choices = chart.querySelectorAll("button");
+    for (const choice of choices) {
+      choice.addEventListener("click", () => {
+        const units = Number(choice.textContent);
+        const ratio = units / 8;
+        const y = 90 - ratio * 80;
+        for (const option of choices) option.setAttribute("aria-pressed", String(option === choice));
+        chart.querySelector("polyline").setAttribute("points", "38,50 149," + y + " 260,10");
+        $("s10-point").setAttribute("cy", String(y));
+        chart.querySelector("figcaption").textContent =
+          "比例 " + units + " ÷ 8 = " + ratio + "，纵坐标 90 − " + ratio + " × 80 = " + y;
+      });
+    }
+  }
+
   // Clone the common Qt exercise controls before binding the next-lesson
   // buttons, so S4 and all later steps can use the same navigation code.
   function prepareQtLessons() {
+    bindLengthExample();
     const steps = [];
     for (const lesson of document.querySelectorAll(".qt-lesson")) {
       const number = Number(lesson.dataset.step);
@@ -3220,6 +3240,7 @@
       lesson.append(controls);
       $(prefix + "export").download = "CppAppLab-S" + number + ".zip";
       const image = $(prefix + "preview");
+      image.alt = $(prefix + "title").textContent + " · 验收时的 Qt 窗口";
       image.addEventListener("error", () => {
         if (!image.hasAttribute("src")) return;
         image.hidden = true;

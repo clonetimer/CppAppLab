@@ -1,8 +1,12 @@
-"""C++ entry points and CTest cases for the four desktop exercises.
+"""C++ entry points and CTest cases for the desktop exercises.
 
 Keep test-only fault injection and sample data out of the SQLite user application.
 """
 from __future__ import annotations
+
+import qt_audit
+import qt_chart
+import qt_plugin
 
 _MEMORY = """#include "task_window.hpp"
 #include <QApplication>
@@ -262,17 +266,37 @@ def files(stage: int) -> dict[str, str]:
         main, tests = _MEMORY, _COMMON + _LIST_TEST
     elif stage == 6:
         main, tests = _MEMORY, _COMMON + _ENTER + _INTERACTION_TEST
-    elif stage in (7, 8):
+    elif 7 <= stage <= 11:
         main = _DISK
         tests = _COMMON + _ENTER + _SQL_SETUP
-        if stage == 8:
+        if stage >= 8:
             main = main.replace("int main(", _SETTINGS + "\nint main(").replace(
                 "    window.show();", "    bindPreferences(window, store);\n    window.show();")
             tests = tests.replace("// This trigger", _SETTINGS + "\n// This trigger") + _RESTORED
-        tests += _SQL_FIRST + (_PREFERENCES if stage == 8 else "") + _SQL_TEST
-        tests += (_LOG_TEST if stage == 8 else "") + _SQL_END
+        tests += _SQL_FIRST + (_PREFERENCES if stage >= 8 else "") + _SQL_TEST
+        tests += (_LOG_TEST if stage >= 8 else "") + _SQL_END
     else:
         raise ValueError("未知桌面课程。")
+    if stage >= 9:
+        header = '#include "audit_panel.hpp"\n'
+        main = header + main.replace("    window.show();", "    AuditPanel audit(window);\n    window.show();")
+        checks = qt_audit.tests(stage)
+        execute = ""
+        if stage >= 10:
+            checks += qt_chart.TESTS
+            execute += "    if (checkChart()) return 1;\n"
+        if stage >= 11:
+            checks += qt_plugin.TESTS
+            execute += """    if (app.arguments().contains("--without-plugin")) {
+        CHECK(missing, !duplicate_check::moduleFile(duplicate_check::Module::Bundled).exists());
+        return checkAudit(false);
+    }
+    if (checkPlugin()) return 1;
+"""
+        # First keep the S8 temporary database and independent reload assertions.
+        # Run the new checks once in the parent, not in the reload subprocess.
+        tests = header + tests.replace("int main(", checks + "int main(")
+        tests = tests.removesuffix("    return 0;\n}\n") + execute + "    return checkAudit();\n}\n"
     return {"src/desktop.cpp": main, "tests/desktop_test.cpp": tests}
 
 

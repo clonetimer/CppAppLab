@@ -330,7 +330,7 @@
     <div class="software-body">
       <details id="software-path" class="software-path" open>
         <summary>课程路线 · S1–S14</summary>
-        <p>S1–S8 依次解锁。S9–S14 尚未开放。进度与 W 系列分开保存。</p>
+        <p>S1–S11 依次解锁。S12–S14 尚未开放。进度与 W 系列分开保存。</p>
         <ol id="software-route">
           <li id="s1-item" aria-current="step"><button type="button" id="s1-route"><b>S1</b>软件需求分析与功能分解</button></li>
           <li id="s2-item"><button type="button" id="s2-route" disabled><b>S2</b>工程创建、CMake、Git</button></li>
@@ -340,9 +340,9 @@
           <li id="s6-item"><button type="button" id="s6-route" disabled><b>S6</b>信号槽、事件与界面交互</button></li>
           <li id="s7-item"><button type="button" id="s7-route" disabled><b>S7</b>SQLite 与数据管理</button></li>
           <li id="s8-item"><button type="button" id="s8-route" disabled><b>S8</b>配置、日志与异常处理</button></li>
-          <li><b>S9</b>多线程与界面响应</li>
-          <li><b>S10</b>图表与实时数据可视化</li>
-          <li><b>S11</b>插件化与模块扩展</li>
+          <li id="s9-item"><button type="button" id="s9-route" disabled><b>S9</b>多线程与界面响应</button></li>
+          <li id="s10-item"><button type="button" id="s10-route" disabled><b>S10</b>图表与实时数据可视化</button></li>
+          <li id="s11-item"><button type="button" id="s11-route" disabled><b>S11</b>插件化与模块扩展</button></li>
           <li><b>S12</b>自动化测试与持续集成</li>
           <li><b>S13</b>软件打包、安装与升级</li>
           <li><b>S14</b>综合软件开发实践</li>
@@ -641,6 +641,77 @@ settings.setValue(key, enabled);</pre>
         <details class="s3-ref">
           <summary>怎样检查设置恢复和日志隐私？</summary>
           <p>首次启动时用普通间距。勾选“紧凑模式”，关闭再打开，列表仍应紧凑。取消勾选后再重启，间距应恢复。测试会连续模拟两次保存失败，检查两条日志都保留且不包含标题。</p>
+        </details>
+      </article>
+      <article id="s9-lesson" class="qt-lesson" data-step="9" hidden>
+        <header class="s2-heading">
+          <h3 id="s9-title" tabindex="-1">S9 · 多线程与界面响应</h3>
+          <button id="s9-back" class="secondary-button" type="button">返回 S8</button>
+        </header>
+        <p>给 S8 的任务窗口加上“检查标题”。后台逐条计算标题长度，用户仍能新增任务、查看进度或取消本轮检查。</p>
+        <details class="s3-ref">
+          <summary>为什么先复制标题，再启动后台线程？</summary>
+          <p>点击检查时，<code>AuditPanel</code> 在界面线程中复制当前标题列表，得到本轮快照。随后调用 <code>start()</code> 启动 <code>QThread</code>。如果紧接着调用 <code>wait()</code>，界面线程就会一直等到检查结束。</p>
+          <p>后台只读快照。它按原顺序计算 <code>title.trimmed().size()</code>，通过 <code>Qt::QueuedConnection</code> 把进度交回界面线程更新控件。检查期间新加的任务会在下一轮出现。</p>
+          <p>长度按 UTF-16 码元计算。<code class="qt-quoted">  写报告  </code> 去掉两端空格后长度为 3。<code>写 报告</code> 的内部空格会保留，长度为 4。有些字符需要两个码元，例如 U+1F4DA。</p>
+        </details>
+        <details class="s3-ref">
+          <summary>怎样验证取消、重跑和关闭？</summary>
+          <p>先准备多条任务，点击“检查标题”，在检查期间新增一条。核对本轮总数没有变化，再取消并重新运行。新的检查应包含刚添加的标题。</p>
+          <p><code>quit()</code> 请求退出线程的事件循环，无法直接停止正在执行的计算。取消时应发出中断请求，在循环中主动查询并退出。关闭窗口时也要先通知线程停止，等它结束后再销毁相关对象。</p>
+        </details>
+      </article>
+      <article id="s10-lesson" class="qt-lesson" data-step="10" hidden>
+        <header class="s2-heading">
+          <h3 id="s10-title" tabindex="-1">S10 · 图表与实时数据可视化</h3>
+          <button id="s10-back" class="secondary-button" type="button">返回 S9</button>
+        </header>
+        <p>用 <code>QPainter</code> 把每次进度更新画成折线。横轴是本轮任务序号，纵轴是标题长度，图中只保留最近 12 个点。</p>
+        <details class="s3-ref">
+          <summary>动手算一算 · 长度怎样映射到纵坐标？</summary>
+          <p>Qt 的绘图坐标向下增大。下面的绘图区顶部为 10，底部为 90，上界为 8。改变第 2 项的长度，观察点的位置和计算结果。</p>
+          <figure id="s10-example">
+            <svg viewBox="0 0 300 118" aria-hidden="true">
+              <path d="M38 10H260 M38 90H260"/>
+              <text x="21" y="14">8</text><text x="21" y="94">0</text>
+              <text x="38" y="111">第 1 项</text><text x="149" y="111">第 2 项</text><text x="260" y="111">第 3 项</text>
+              <polyline points="38,50 149,70 260,10"/>
+              <circle cx="38" cy="50" r="3"/><circle cx="260" cy="10" r="3"/>
+              <circle id="s10-point" cx="149" cy="70" r="5"/>
+            </svg>
+            <div role="group" aria-label="第 2 项的标题长度">
+              <span>长度</span>
+              <button type="button" aria-pressed="false">0</button>
+              <button type="button" aria-pressed="true">2</button>
+              <button type="button" aria-pressed="false">4</button>
+              <button type="button" aria-pressed="false">8</button>
+            </div>
+            <figcaption aria-live="polite">比例 2 ÷ 8 = 0.25，纵坐标 90 − 0.25 × 80 = 70</figcaption>
+          </figure>
+          <p>两个整数相除会丢掉小数。除法前先转为 <code>qreal</code>，再用比例计算点距底边的高度。控件缩放时应在 <code>paintEvent</code> 中按新的绘图区重新计算各点位置。</p>
+        </details>
+        <details class="s3-ref">
+          <summary>怎样验证最新 12 个点和边界情况？</summary>
+          <p>依次加入长度 1 到 13 的样本，第 13 个点到达后应保留第 2 到 13 项。取消检查时保留已绘制的点，重新检查时清空旧点并从第 1 项开始。</p>
+          <p>没有结果时显示等待提示。单点应水平居中，多个等长标题应连成水平线。所有长度为 0 时，上界至少取 1，避免除以 0。本课只用 Qt Widgets，无需安装 Qt Charts。</p>
+        </details>
+      </article>
+      <article id="s11-lesson" class="qt-lesson" data-step="11" hidden>
+        <header class="s2-heading">
+          <h3 id="s11-title" tabindex="-1">S11 · 插件化与模块扩展</h3>
+          <button id="s11-back" class="secondary-button" type="button">返回 S10</button>
+        </header>
+        <p>给“检查标题”增加可选的重复项统计。插件缺失或接口版本不匹配时，任务保存、长度检查和折线图仍应可用。</p>
+        <details class="s3-ref">
+          <summary>怎样判断插件可用，传入哪些数据？</summary>
+          <p>宿主用 <code>QPluginLoader</code> 读取随工程构建的插件元数据，核对完整接口标识 <code>org.cppapplab.TaskBook.DuplicateCounter/1.0</code>，再通过约定的接口调用插件。版本号用于区分接口契约，不能证明插件来源可信。仅使用本工程自带的模块。</p>
+          <p>传入整轮标题快照。插件去掉两端空白，保留内部空格并区分大小写。每组的第一条不计入重复项。</p>
+          <p>依次输入 <code>A</code>、<code class="qt-quoted"> A </code>、<code>a</code>、<code>A</code>。第 2、4 项与第 1 项重复，第 3 项大小写不同。点击“检查标题”，应看到“重复标题 2 项”。</p>
+        </details>
+        <details class="s3-ref">
+          <summary>如何验证插件缺失和版本不符？</summary>
+          <p>构建 <code>todo_desktop</code> 会自动生成插件。退出程序，临时改名 <code>build/task_plugins</code> 目录里的 <code>task_duplicates.dll</code>（Windows）或 <code>task_duplicates.so</code>（Ubuntu），重新启动并检查标题。</p>
+          <p>此时应提示“重复检查不可用”。验证新增任务和折线图仍能工作，退出后还原文件名。接口不匹配时应提示“重复检查版本不符”。只有插件成功检查且没有发现重复时，才应显示 0 项。</p>
         </details>
       </article>
       <template id="qt-practice">

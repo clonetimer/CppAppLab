@@ -8,6 +8,9 @@ import re
 import subprocess
 import tempfile
 
+import qt_audit
+import qt_chart
+import qt_plugin
 import qt_sources
 import qt_storage
 import qt_window
@@ -16,19 +19,27 @@ import s3_design
 import s4_build
 
 
-OPTIONS = {**qt_window.OPTIONS, **qt_storage.OPTIONS}
-TIPS = {**qt_window.TIPS, **qt_storage.TIPS}
+OPTIONS = {**qt_window.OPTIONS, **qt_storage.OPTIONS, **qt_audit.OPTIONS, **qt_chart.OPTIONS, **qt_plugin.OPTIONS}
+TIPS = {**qt_window.TIPS, **qt_storage.TIPS, **qt_audit.TIPS, **qt_chart.TIPS, **qt_plugin.TIPS}
 TOKEN = s2_build._TOKEN
 PNG = b"\x89PNG\r\n\x1a\n"
 MAX_PNG = 512 * 1024
 
 
 def template(stage: int) -> str:
-    return qt_window.template(stage) if stage < 7 else qt_storage.template(stage)
+    if stage <= 6:
+        return qt_window.template(stage)
+    if stage <= 8:
+        return qt_storage.template(stage)
+    if stage == 9:
+        return qt_audit.template(stage)
+    return {10: qt_chart.TEMPLATE, 11: qt_plugin.TEMPLATE}[stage]
 
 
 def filename(stage: int) -> str:
-    return "src/task_window.hpp" if stage < 7 else "src/task_storage.hpp"
+    if stage <= 8:
+        return "src/task_window.hpp" if stage < 7 else "src/task_storage.hpp"
+    return {9: "src/audit_panel.hpp", 10: "src/length_chart.hpp", 11: "src/duplicate_check.hpp"}[stage]
 
 
 def correct(options: dict) -> dict:
@@ -62,7 +73,18 @@ def sources(stage: int, answers: dict) -> dict[str, str]:
     files["CMakeLists.txt"] += qt_sources.cmake(stage)
     files.update(qt_sources.files(stage))
     if stage >= 7:
-        files["src/task_window.hpp"] = qt_window.template(stage)
+        files["src/task_window.hpp"] = qt_window.template(min(stage, 8))
+    if stage >= 9:
+        files[filename(8)] = render(8, correct(OPTIONS[8]))
+    if stage >= 10:
+        audit = qt_audit.template(stage)
+        for key, line in correct(OPTIONS[9]).items():
+            audit = audit.replace(f"__{key}__", line)
+        files[filename(9)] = audit
+    if stage >= 11:
+        files[filename(10)] = render(10, correct(OPTIONS[10]))
+        files.update(qt_plugin.FILES)
+        files["CMakeLists.txt"] += qt_plugin.CMAKE
     files[filename(stage)] = render(stage, answers)
     return files
 
@@ -136,6 +158,9 @@ def verify(stage: int, answers: dict) -> dict:
                 6: "点击与回车、空白校验和写入失败保留输入",
                 7: "原文写入、写入失败时保留原记录和新进程重读顺序",
                 8: "紧凑模式恢复、原有记录和连续两次失败日志",
+                9: "界面响应、取消、快照隔离、重跑和关闭清理",
+                10: "实时长度、最近 12 项、坐标换算和折线绘制",
+                11: "插件版本、重复标题统计和缺失插件时的提示",
             }[stage]
             return result(True, f"{evidence}均已验证。下图来自编译后的 Qt 窗口。", image)
     except ValueError as exc:

@@ -1,4 +1,4 @@
-"""Versioned S5–S8 workspaces, bound to the previous lesson and native build evidence."""
+"""Versioned S5–S11 workspaces, bound to the previous lesson and native build evidence."""
 from __future__ import annotations
 
 import base64
@@ -160,5 +160,5 @@ class DesktopLesson:
 
 LESSONS = {}
 _previous = s4_project
-for _stage in range(5, 9):
+for _stage in range(5, 12):
     _previous = LESSONS[f"s{_stage}"] = DesktopLesson(_stage, _previous)

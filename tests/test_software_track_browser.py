@@ -261,7 +261,7 @@ def exercise_desktop(page, base, images, document):
     for n in range(2, 5):
         page.locator(f"#s{n}-open").click()
         expect(page.locator(f"#s{n}-lesson")).to_have_attribute("data-status", "PASS")
-    for n in range(5, 9):
+    for n in range(5, 12):
         tag = f"s{n}"
         lesson = page.locator(f"#{tag}-lesson")
         preview = page.locator(f"#{tag}-preview")
@@ -288,8 +288,17 @@ def exercise_desktop(page, base, images, document):
         status("NEW")
         expect(lesson.locator("input")).to_have_count(3)
         assert page.request.get(api + "/preview.png").status == 409
-        if n < 8:
+        if n < 11:
             expect(page.locator(f"#s{n+1}-open")).to_be_hidden()
+        if n == 10:
+            example = lesson.locator("details").first
+            example.locator("summary").click()
+            for length, y in ((0, 90), (4, 50), (8, 10), (2, 70)):
+                example.get_by_role("button", name=str(length), exact=True).click()
+                expect(page.locator("#s10-point")).to_have_attribute("cy", str(y))
+                expect(example.locator("figcaption")).to_contain_text(f"= {y}")
+            page.screenshot(path=images / "S10-example.png")
+            example.locator("summary").click()
         for key, line in answers.items():
             field(key).fill(line)
         page.locator(f"#{tag}-save").click()
@@ -308,18 +317,19 @@ def exercise_desktop(page, base, images, document):
         status("DRAFT")
         for key, line in answers.items():
             expect(field(key)).to_have_value(line)
-        if n == 6:
-            field("commit").fill(options["commit"][1])
+        if n in (6, 9):
+            key = "commit" if n == 6 else "launch"
+            field(key).fill(options[key][1])
             failed = check("REVISE")
-            assert "[FAIL] commit:" in failed["log"], failed
+            assert f"[FAIL] {key}:" in failed["log"], failed
             expect(preview).to_be_hidden()
             expect(export).to_be_hidden()
-            page.locator("#s6-feedback button").click()
-            expect(field("commit")).to_be_focused()
-            field("commit").fill(answers["commit"])
+            page.locator(f"#{tag}-feedback button").click()
+            expect(field(key)).to_be_focused()
+            field(key).fill(answers[key])
         checked = check("PASS")
         assert f"desktop.{tag}" in checked["log"], checked
-        if n == 8:
+        if n in (8, 11):
             page.locator("#software-close").click()
             with page.expect_response(lambda r: r.url == api and r.request.method == "GET") as restored:
                 page.locator("#software-open").click()
@@ -347,7 +357,7 @@ def exercise_desktop(page, base, images, document):
             project = Path(tmp) / "todo"
             subprocess.run(["git", "fsck", "--full"], cwd=project, check=True, timeout=20)
             assert subprocess.check_output(["git", "rev-list", "--count", "--all"], cwd=project, timeout=20).strip() == b"4"
-            if n == 8:
+            if n in (8, 11):
                 subprocess.run(["cmake", "-S", ".", "-B", "build", "-DBUILD_TESTING=ON",
                                 "-DCMAKE_CXX_COMPILER=g++"], cwd=project, check=True, timeout=100)
                 subprocess.run(["cmake", "--build", "build", "--parallel", "2"], cwd=project, check=True, timeout=210)
@@ -355,7 +365,7 @@ def exercise_desktop(page, base, images, document):
                 assert (build / ("todo_desktop.exe" if os.name == "nt" else "todo_desktop")).is_file()
                 ctest = subprocess.check_output(["ctest", "--output-on-failure"], cwd=build, timeout=65, text=True)
                 print(ctest)
-                assert all(name in ctest for name in ("service.contracts", "cli.add", "desktop.s8"))
+                assert all(name in ctest for name in ("service.contracts", "cli.add", f"desktop.s{n}"))
                 assert (build / "preview.png").read_bytes().startswith(qt_build.PNG)
                 # Repeat the exported widget, database and restart checks on the
                 # native window system. Keep the offscreen CTest as a separate run.
@@ -367,8 +377,24 @@ def exercise_desktop(page, base, images, document):
                                check=True, timeout=60)
                 image = (build / "preview.png").read_bytes()
                 assert image.startswith(qt_build.PNG)
-                (images / f"S8-{platform}.png").write_bytes(image)
-                print(f"[PASS] S8 exported desktop widget and SQLite restart on {platform}", flush=True)
+                (images / f"S{n}-{platform}.png").write_bytes(image)
+                print(f"[PASS] S{n} exported desktop widget and SQLite restart on {platform}", flush=True)
+                if n == 11:
+                    module = build / "task_plugins" / ("task_duplicates.dll" if os.name == "nt" else "task_duplicates.so")
+                    parked = module.with_suffix(".disabled")
+                    module.rename(parked)
+                    try:
+                        (build / "preview.png").unlink()
+                        subprocess.run([*runner, "--without-plugin"], cwd=build,
+                                       env=dict(os.environ, QT_QPA_PLATFORM=platform), check=True, timeout=60)
+                        fallback = (build / "preview.png").read_bytes()
+                        assert fallback.startswith(qt_build.PNG) and fallback != image
+                        (images / f"S11-no-plugin-{platform}.png").write_bytes(fallback)
+                    finally:
+                        parked.rename(module)
+                    subprocess.run(["ctest", "-R", "desktop.s11", "--output-on-failure"],
+                                   cwd=build, timeout=65, check=True)
+                    print("[PASS] S11 removed and restored bundled plugin", flush=True)
         page.set_viewport_size({"width": 375, "height": 740})
         preview.scroll_into_view_if_needed()
         assert lesson.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
@@ -398,7 +424,7 @@ def exercise(page, base, images):
     assert page.request.get(route + "/s2").status == 409
     assert page.request.get(route + "/s3").status == 409
     assert page.request.get(route + "/s4").status == 409
-    for n in range(5, 9):
+    for n in range(5, 12):
         assert page.request.get(route + f"/s{n}").status == 409
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))

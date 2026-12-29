@@ -75,15 +75,15 @@ jobs:
       - name: Open an X11 widget and query SQLite
         if: runner.os == 'Linux'
         run: xvfb-run -a ./build/qt-probe/qt_native
-      - name: Exercise S5 to S8 Qt projects and catch broken implementations
+      - name: Exercise S5 to S11 Qt projects and catch broken implementations
         run: python tests/test_qt_desktop_native.py
       - run: python -m pip install playwright==1.56.0
       - run: python -m playwright install chromium
-      - name: Exercise S1 through S8 from W1 and rebuild the exported projects
+      - name: Exercise S1 through S11 from W1 and rebuild the exported projects
         run: python tests/test_software_track_browser.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: S1-S8-browser-${{ matrix.os }}
+          name: S1-S11-browser-${{ matrix.os }}
           path: build/screenshots/*.png
           if-no-files-found: warn

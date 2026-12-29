@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tarfile
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import sys
 import tempfile
 import threading
@@ -252,6 +253,52 @@ def exercise_s2(page, base, images, document):
     return href, design_link, service_link
 
 
+def verify_application_archive(download, stage):
+    """Inspect the platform archive served to the learner, separate from the source ZIP."""
+    app, program = ("TaskBook", "todo_desktop") if stage == 13 else ("ReadLog", "readlog")
+    if os.name == "nt":
+        assert download.suggested_filename.endswith(".zip"), download.suggested_filename
+        with zipfile.ZipFile(download.path()) as archive:
+            names = archive.namelist()
+            assert archive.testzip() is None
+            assert archive.getinfo(f"{app}/{program}.exe").file_size > 0
+            if stage == 13:
+                assert f"{app}/task_plugins/task_duplicates.dll" in names
+    else:
+        assert download.suggested_filename.endswith(".tar.gz"), download.suggested_filename
+        with tarfile.open(download.path(), "r:gz") as archive:
+            names = archive.getnames()
+            for name in (f"{app}/{program}", f"{app}/bin/{program}"):
+                entry = archive.getmember(name)
+                assert entry.isfile() and entry.size > 0 and entry.mode & 0o111, name
+            if stage == 13:
+                assert f"{app}/bin/task_plugins/task_duplicates.so" in names
+    assert len(names) == len(set(names))
+    for name in names:
+        path = PurePosixPath(name)
+        assert path.parts[0] == app and ".." not in path.parts and ".git" not in path.parts, name
+        assert not path.name.lower().endswith((".ini", ".log", ".db", ".sqlite", ".sqlite3",
+                                               "-wal", "-shm", "-journal", ".png")), name
+    print(f"[PASS] S{stage} downloaded {download.suggested_filename}, checked launcher and clean data", flush=True)
+
+
+def rebuild_readlog(project):
+    """Configure, build and run the independent S14 export in the new directory."""
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+    subprocess.run(["cmake", "-S", ".", "-B", "build", "-DBUILD_TESTING=ON", "-DCMAKE_CXX_COMPILER=g++"],
+                   cwd=project, env=env, check=True, timeout=100)
+    subprocess.run(["cmake", "--build", "build", "--parallel", "2"],
+                   cwd=project, env=env, check=True, timeout=210)
+    build = project / "build"
+    tests = subprocess.check_output(["ctest", "--output-on-failure", "--no-tests=error"],
+                                    cwd=build, env=env, text=True, timeout=90)
+    print(tests, flush=True)
+    assert "readings.contracts" in tests and "desktop.s14" in tests, tests
+    executable = build / ("readlog.exe" if os.name == "nt" else "readlog")
+    output = subprocess.check_output([str(executable), "--self-test"], cwd=build, env=env, timeout=30)
+    assert output.strip() == b"READLOG_OK", output
+
+
 def exercise_desktop(page, base, images, document):
     """Walk from the completed CLI project into each desktop lesson and back."""
     from playwright.sync_api import expect
@@ -261,23 +308,28 @@ def exercise_desktop(page, base, images, document):
     for n in range(2, 5):
         page.locator(f"#s{n}-open").click()
         expect(page.locator(f"#s{n}-lesson")).to_have_attribute("data-status", "PASS")
-    for n in range(5, 12):
+    for n in range(5, 15):
         tag = f"s{n}"
         lesson = page.locator(f"#{tag}-lesson")
         preview = page.locator(f"#{tag}-preview")
         export = page.locator(f"#{tag}-export")
         options = qt_build.OPTIONS[n]
-        answers = qt_build.correct(options)
+        answers = qt_build.solution(n)
+        if n == 14:
+            answers.update(threshold="90", scenario="录入 90 和 96，重启后保留两条，超限 1 条。")
+        package = page.locator(f"#{tag}-package")
         api = base + "/api/v1/software-track/" + tag
 
         def status(value):
             expect(lesson).to_have_attribute("data-status", value, timeout=15000)
 
         def field(key):
-            return lesson.locator(f'input[name="{key}"]')
+            return lesson.locator(f'fieldset [name="{key}"]')
 
         def check(expected):
-            with page.expect_response(lambda r: r.url == api + "/check", timeout=340000) as response:
+            timeout = 600000 if n >= 12 else 340000
+            with page.expect_response(lambda r: r.url == api + "/check" and r.request.method == "POST",
+                                      timeout=timeout) as response:
                 page.locator(f"#{tag}-check").click()
             data = response.value.json()
             assert data.get("status") == expected, (n, str(data.get("feedback") or data)[-4500:])
@@ -286,9 +338,12 @@ def exercise_desktop(page, base, images, document):
 
         page.locator(f"#{tag}-open").click()
         status("NEW")
-        expect(lesson.locator("input")).to_have_count(3)
+        expect(lesson.locator(f"#{tag}-files input")).to_have_count(3)
+        expect(lesson.locator("fieldset [name]")).to_have_count(len(answers))
         assert page.request.get(api + "/preview.png").status == 409
-        if n < 11:
+        if n >= 13:
+            expect(package).to_be_hidden()
+        if n < 14:
             expect(page.locator(f"#s{n+1}-open")).to_be_hidden()
         if n == 10:
             example = lesson.locator("details").first
@@ -300,7 +355,13 @@ def exercise_desktop(page, base, images, document):
             page.screenshot(path=images / "S10-example.png")
             example.locator("summary").click()
         for key, line in answers.items():
-            field(key).fill(line)
+            if key == "threshold":
+                field(key).select_option(line)
+            else:
+                field(key).fill(line)
+        if n == 14:
+            expect(page.locator("#s14-boundary")).to_contain_text("91")
+            page.screenshot(path=images / "S14-scenario.png")
         page.locator(f"#{tag}-save").click()
         status("DRAFT")
         page.locator("#software-close").click()
@@ -317,8 +378,8 @@ def exercise_desktop(page, base, images, document):
         status("DRAFT")
         for key, line in answers.items():
             expect(field(key)).to_have_value(line)
-        if n in (6, 9):
-            key = "commit" if n == 6 else "launch"
+        if n in (6, 9, 12):
+            key = {6: "commit", 9: "launch", 12: "test"}[n]
             field(key).fill(options[key][1])
             failed = check("REVISE")
             assert f"[FAIL] {key}:" in failed["log"], failed
@@ -327,36 +388,75 @@ def exercise_desktop(page, base, images, document):
             page.locator(f"#{tag}-feedback button").click()
             expect(field(key)).to_be_focused()
             field(key).fill(answers[key])
+        if n == 14:
+            field("scenario").fill("录入 90 和 96，重启后保留两条，超限 2 条。")
+            failed = check("REVISE")
+            assert "超限" in failed["message"], failed
+            expect(page.locator("#s14-feedback")).to_contain_text("超限")
+            expect(preview).to_be_hidden()
+            expect(export).to_be_hidden()
+            expect(package).to_be_hidden()
+            page.screenshot(path=images / "S14-feedback.png")
+            field("scenario").fill(answers["scenario"])
         checked = check("PASS")
         assert f"desktop.{tag}" in checked["log"], checked
-        if n in (8, 11):
+        if n in (12, 13):
+            assert "cli.blank" in checked["log"], checked
+        if n == 14:
+            assert "readings.contracts" in checked["log"], checked
+        if n in (8, 11, 13, 14):
             page.locator("#software-close").click()
             with page.expect_response(lambda r: r.url == api and r.request.method == "GET") as restored:
                 page.locator("#software-open").click()
             assert restored.value.ok
             status("PASS")
+            for key, line in answers.items():
+                expect(field(key)).to_have_value(line)
         expect(preview).to_be_visible()
         page.wait_for_function("id => document.getElementById(id).naturalWidth >= 380", arg=tag + "-preview")
         preview.scroll_into_view_if_needed()
         page.screenshot(path=images / f"S{n}-window.png")
         url = base + preview.get_attribute("src")
         assert page.request.get(url).body().startswith(qt_build.PNG)
-        links.extend([url, base + export.get_attribute("href")])
+        source_url = base + export.get_attribute("href")
+        links.extend([url, source_url])
+        if n >= 13:
+            expect(package).to_be_visible()
+            package_url = base + package.get_attribute("href")
+            assert package_url.startswith(api + "/package?revision=")
+            assert package_url.partition("?")[2] == source_url.partition("?")[2]
+            links.append(package_url)
+            with page.expect_download(timeout=120000) as application:
+                package.click()
+            verify_application_archive(application.value, n)
         with page.expect_download() as result:
             export.click()
         with tempfile.TemporaryDirectory(prefix=f"S{n} export ") as tmp:
             with zipfile.ZipFile(result.value.path()) as archive:
                 names = archive.namelist()
                 assert len(names) == len(set(names)) and archive.testzip() is None
-                assert archive.read("todo/requirements.md").decode() == document
-                assert "todo/docs/design.md" in names
+                prefix = "readlog" if n == 14 else "todo"
+                assert all(name.startswith(prefix + "/") for name in names)
+                if n == 14:
+                    assert all(".git" not in PurePosixPath(name).parts for name in names)
+                    requirements = archive.read("readlog/requirements.md").decode()
+                    assert answers["scenario"] in requirements and document not in requirements
+                    thresholds = archive.read("readlog/src/threshold.hpp").decode()
+                    assert "kThreshold = 90" in thresholds and "kHigh = 96" in thresholds
+                else:
+                    assert archive.read("todo/requirements.md").decode() == document
+                    assert "todo/docs/design.md" in names
+                    assert "todo/.git/HEAD" in names
                 assert not any(name.endswith((".sqlite", ".ini", ".log", ".png")) for name in names)
                 for path, content in qt_build.sources(n, answers).items():
-                    assert archive.read("todo/" + path).decode() == content
+                    assert archive.read(prefix + "/" + path).decode() == content, path
                 archive.extractall(tmp)
-            project = Path(tmp) / "todo"
-            subprocess.run(["git", "fsck", "--full"], cwd=project, check=True, timeout=20)
-            assert subprocess.check_output(["git", "rev-list", "--count", "--all"], cwd=project, timeout=20).strip() == b"4"
+            project = Path(tmp) / prefix
+            if n == 14:
+                rebuild_readlog(project)
+            else:
+                subprocess.run(["git", "fsck", "--full"], cwd=project, check=True, timeout=20)
+                assert subprocess.check_output(["git", "rev-list", "--count", "--all"], cwd=project, timeout=20).strip() == b"4"
             if n in (8, 11):
                 subprocess.run(["cmake", "-S", ".", "-B", "build", "-DBUILD_TESTING=ON",
                                 "-DCMAKE_CXX_COMPILER=g++"], cwd=project, check=True, timeout=100)
@@ -400,6 +500,9 @@ def exercise_desktop(page, base, images, document):
         page.set_viewport_size({"width": 375, "height": 740})
         preview.scroll_into_view_if_needed()
         assert lesson.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        if n >= 13:
+            expect(package).to_be_visible()
+            assert page.locator(f"#{tag}-footer").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
         page.screenshot(path=images / f"S{n}-mobile.png")
         page.set_viewport_size({"width": 1366, "height": 768})
         print(f"[PASS] S{n} draft, native Qt screenshot, CTest and exported project", flush=True)
@@ -426,7 +529,7 @@ def exercise(page, base, images):
     assert page.request.get(route + "/s2").status == 409
     assert page.request.get(route + "/s3").status == 409
     assert page.request.get(route + "/s4").status == 409
-    for n in range(5, 12):
+    for n in range(5, 15):
         assert page.request.get(route + f"/s{n}").status == 409
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))

@@ -28,6 +28,9 @@ __data__
 CMAKE = """
 include(cmake/install.cmake)
 target_compile_definitions(todo_desktop PRIVATE TASKBOOK_RELEASE=2)
+if(BUILD_TESTING)
+    target_compile_definitions(desktop_test PRIVATE TASKBOOK_RELEASE=2)
+endif()
 # Build a separate version 1 to test an upgrade, never install it.
 add_executable(todo_previous EXCLUDE_FROM_ALL src/desktop.cpp)
 target_link_libraries(todo_previous PRIVATE task_core Qt6::Widgets Qt6::Sql)
@@ -51,7 +54,27 @@ int main(int argc, char** argv) {
 }
 """
 
-_UPGRADE = r"""#include <QTemporaryDir>
+_CHECK_SCHEMA = r"""        // Check the version before even creating the initial table. Keep the
+        // check and CREATE in one transaction so a concurrent upgrade cannot race us.
+        if (!db_.transaction()) return;
+        QSqlQuery schema(db_);
+        const bool supported = schema.exec("PRAGMA user_version") && schema.next()
+                            && schema.value(0).toInt() <= TASKBOOK_RELEASE;
+        schema.finish();
+        if (!supported) {
+            db_.rollback();
+            return;
+        }
+"""
+
+_COMMIT_SCHEMA = r"""        if (!ready_ || !db_.commit()) {
+            db_.rollback();
+            ready_ = false;
+        }
+"""
+
+_UPGRADE = r"""#include <QFile>
+#include <QTemporaryDir>
 #include <iostream>
 
 // Version 2 adds a searchable title index. A failed migration leaves the old schema intact.
@@ -74,6 +97,33 @@ static bool migrate(const QString& folder) {
     }();
     QSqlDatabase::removeDatabase(connection);
     return ok;
+}
+
+static bool futureSchemaUntouched() {
+    QTemporaryDir scratch;
+    if (!scratch.isValid()) return false;
+    const auto path = scratch.path() + "/tasks.sqlite";
+    const auto connection = QStringLiteral("future-schema-test");
+    const bool created = [&] {
+        auto db = QSqlDatabase::addDatabase("QSQLITE", connection);
+        db.setDatabaseName(path);
+        if (!db.open()) return false;
+        QSqlQuery query(db);
+        return query.exec("CREATE TABLE tasks_v3(description TEXT)")
+            && query.exec("INSERT INTO tasks_v3 VALUES('keep this row')")
+            && query.exec("PRAGMA user_version = 3");
+    }();
+    QSqlDatabase::removeDatabase(connection);
+    QFile file(path);
+    if (!created || !file.open(QIODevice::ReadOnly)) return false;
+    const auto original = file.readAll();
+    file.close();
+    {
+        SqliteStore store(scratch.path());
+        if (store.ready()) return false;
+    }
+    if (migrate(scratch.path()) || !file.open(QIODevice::ReadOnly)) return false;
+    return !original.isEmpty() && file.readAll() == original;
 }
 
 static QString userFolder(const QString& base) {
@@ -122,6 +172,10 @@ static int probe(const QString& mode, const QString& home) {
 
 _ENTRY = r"""    const auto mode = app.arguments().value(1);
     if (mode == "--self-test") {
+        if (!futureSchemaUntouched()) {
+            std::cerr << "[FAIL] data: newer schema must be refused without modification" << std::endl;
+            return 10;
+        }
         QTemporaryDir home;
         return home.isValid() ? probe(mode, home.path()) : 2;
     }
@@ -133,6 +187,13 @@ _ENTRY = r"""    const auto mode = app.arguments().value(1);
 
 
 def add_upgrade(files):
+    # S7–S12 keep their original constructor. Only the versioned project
+    # wraps its existing CREATE TABLE statement in a guarded transaction.
+    storage = files["src/task_storage.hpp"]
+    start = storage.index("        QSqlQuery create(db_);")
+    end = storage.index("\n    }", start) + 1
+    files["src/task_storage.hpp"] = (storage[:start] + _CHECK_SCHEMA + storage[start:end]
+                                     + _COMMIT_SCHEMA + storage[end:])
     main = files["src/desktop.cpp"]
     main = main.replace("int main(", _UPGRADE + "int main(")
     main = main.replace("    const auto folder = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);\n", _ENTRY)

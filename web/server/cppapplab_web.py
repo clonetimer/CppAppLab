@@ -40,6 +40,7 @@ import software_track
 import s2_project
 import s3_project
 import s4_project
+import qt_deploy
 import qt_project
 import wsl_handoff
 import source_transfer
@@ -49,7 +50,7 @@ SOFTWARE_PROJECTS = {
     "s2": (s2_project, "project.zip", "CppAppLab-S2-todo.zip"),
     "s3": (s3_project, "design.zip", "CppAppLab-S3-design.zip"),
     "s4": (s4_project, "project.zip", "CppAppLab-S4-todo.zip"),
-    **{key: (lesson, "project.zip", f"CppAppLab-{lesson.name}-TaskBook.zip")
+    **{key: (lesson, "project.zip", f"CppAppLab-{lesson.name}-{lesson.app}.zip")
        for key, lesson in qt_project.LESSONS.items()},
 }
 
@@ -1845,7 +1846,8 @@ class CppAppLabRequestHandler(BaseHTTPRequestHandler):
         if len(parts) >= 2 and parts[0] == "software-track" and parts[1] in SOFTWARE_PROJECTS:
             lesson, path, filename = SOFTWARE_PROJECTS[parts[1]]
             preview = parts[1] in qt_project.LESSONS and parts[2:] == ["preview.png"]
-            if not preview and parts[2:] not in ([], [path]):
+            package = parts[1] in ("s13", "s14") and parts[2:] == ["package"]
+            if not preview and not package and parts[2:] not in ([], [path]):
                 raise ApiError(404, "Unknown software project resource.")
             try:
                 if len(parts) == 2:
@@ -1855,6 +1857,11 @@ class CppAppLabRequestHandler(BaseHTTPRequestHandler):
                     revision = revisions[0] if len(revisions) == 1 else ""
                     if preview:
                         self._send_bytes(200, "image/png", lesson.preview(self.server.workspace_root, revision))
+                    elif package:
+                        archive = lesson.package(self.server.workspace_root, revision)
+                        name = qt_deploy.archive_name(lesson.app)
+                        content_type = "application/zip" if name.endswith(".zip") else "application/gzip"
+                        self._send_bytes(200, content_type, archive, attachment=name)
                     else:
                         archive = lesson.download(self.server.workspace_root, revision)
                         self._send_bytes(200, "application/zip", archive, attachment=filename)

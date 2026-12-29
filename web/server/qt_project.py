@@ -1,14 +1,19 @@
-"""Versioned S5–S11 workspaces, bound to the previous lesson and native build evidence."""
+"""Versioned S5–S14 workspaces, bound to the previous lesson and native build evidence."""
 from __future__ import annotations
 
 import base64
+import hashlib
 from io import BytesIO
+import os
 from pathlib import Path
 import re
+import stat
 import threading
 import zipfile
 
+import modern_projects
 import qt_build
+import qt_deploy
 import s4_project
 from software_track import TrackError, digest, read_project, write_project
 
@@ -24,24 +29,29 @@ class DesktopLesson:
         self.prerequisite = prerequisite
         self.state = f".software-s{stage}.json"
         self.options = qt_build.OPTIONS[stage]
+        self.fields = qt_build.fields(stage)
+        self.app = "ReadLog" if stage == 14 else "TaskBook"
+        self.archive = f".software-s{stage}.package" if stage in (13, 14) else None
         self.lock = threading.Lock()
         self.material = digest([self.options, qt_build.TOKEN.pattern,
-                                qt_build.sources(stage, qt_build.correct(self.options))])
+                                qt_build.sources(stage, qt_build.solution(stage))])
 
     def _validate(self, answers):
-        if not isinstance(answers, dict) or answers.keys() != self.options.keys():
+        if not isinstance(answers, dict) or answers.keys() != set(self.fields):
             raise TrackError(400, f"请提交完整的 {self.name} 练习。")
         for value in answers.values():
             if not isinstance(value, str) or len(value) > 320 or any(
                     (ord(c) < 32 and c != "\t") or 0xD800 <= ord(c) <= 0xDFFF for c in value):
                 raise TrackError(400, "每处限一行代码，最多 320 字。")
+        if self.stage == 14 and answers["threshold"] not in ("", "50", "80", "90"):
+            raise TrackError(400, "请选择有效的超限阈值。")
         return answers
 
     def _current(self, root: Path):
         previous = self.prerequisite.load(root)
         if previous["status"] != "PASS":
             raise TrackError(409, f"请先通过 S{self.stage - 1}。{self.name} 草稿已保留。")
-        initial = dict(answers=dict.fromkeys(self.options, ""), build=None, png="")
+        initial = dict(answers=dict.fromkeys(self.fields, ""), build=None, png="")
         record = read_project(root / self.state, self.name, initial, self._validate, ("build",))
         if not isinstance(record["png"], str):
             raise TrackError(400, "预览记录损坏，原文件已保留。")
@@ -60,7 +70,8 @@ class DesktopLesson:
             if report["key"] != self._key(parent, answers):
                 status = "STALE"
             else:
-                status = "PASS" if report["ok"] and record["png"] else "REVISE"
+                packaged = not self.archive or re.fullmatch("[a-f0-9]{64}", str(report.get("archive_sha256")))
+                status = "PASS" if report["ok"] and record["png"] and packaged else "REVISE"
                 feedback.append(dict(field="build", ok=report["ok"], message=report["message"], log=report["log"]))
         return dict(revision=digest([parent["revision"], self.material, record]),
                     content_revision=self._key(parent, answers), answers=answers, status=status,
@@ -102,6 +113,16 @@ class DesktopLesson:
                 parent, _ = snapshot()
                 report = dict(ok=result["ok"], log=result["log"], message=result["message"],
                               key=self._key(parent, answers))
+                if self.archive and result["ok"]:
+                    data = result.get("archive")
+                    if not isinstance(data, bytes) or not 0 < len(data) <= qt_build.MAX_ARCHIVE:
+                        raise TrackError(500, "未生成有效的应用包，请重新构建。")
+                    report["archive_sha256"] = hashlib.sha256(data).hexdigest()
+                    report["archive_name"] = qt_deploy.archive_name(self.app)
+                    try:
+                        modern_projects.atomic_write(root / self.archive, data)
+                    except (OSError, modern_projects.ProjectError) as exc:
+                        raise TrackError(500, "无法保存应用包，请检查工作区权限和可用空间。") from exc
                 record = dict(answers=answers, build=report, png=result["png"])
                 write_project(root / self.state, self.name, record)
                 return self._view(parent, record)
@@ -126,9 +147,40 @@ class DesktopLesson:
             except ValueError as exc:
                 raise TrackError(400, "请重新运行测试生成窗口截图。") from exc
 
+    def package(self, root: Path, revision: str) -> bytes:
+        if not self.archive:
+            raise TrackError(404, "本课不提供应用包。")
+        with self.lock:
+            _, record = self._checked(root, revision)
+            path = root / self.archive
+            try:
+                modern_projects.native_path_guard(path)
+                flags = os.O_BINARY if os.name == "nt" else os.O_NOFOLLOW | os.O_NONBLOCK
+                with os.fdopen(os.open(path, os.O_RDONLY | flags), "rb") as stream:
+                    info = os.fstat(stream.fileno())
+                    modern_projects.native_path_guard(path)
+                    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or
+                            not os.path.samestat(info, path.lstat()) or not 0 < info.st_size <= qt_build.MAX_ARCHIVE):
+                        raise ValueError
+                    data = stream.read(info.st_size + 1)
+                report = record["build"]
+                if (report.get("archive_name") != qt_deploy.archive_name(self.app) or
+                        hashlib.sha256(data).hexdigest() != report["archive_sha256"]):
+                    raise ValueError
+                return data
+            except (OSError, ValueError, modern_projects.ProjectError) as exc:
+                raise TrackError(409, "当前平台的应用包缺失或已改变，请重新构建。") from exc
+
     def download(self, root: Path, revision: str) -> bytes:
         with self.lock:
             parent, record = self._checked(root, revision)
+            if self.stage == 14:
+                target = BytesIO()
+                with zipfile.ZipFile(target, "w") as dst:
+                    for path, source in qt_build.sources(14, record["answers"]).items():
+                        dst.writestr(zipfile.ZipInfo("readlog/" + path), source.encode(),
+                                     compress_type=zipfile.ZIP_DEFLATED)
+                return target.getvalue()
             previous = self.prerequisite.download(root, parent["revision"])
         # Only replace files owned by this exercise. Do not unpack, execute or
         # otherwise trust project text or paths from a downloaded ZIP.
@@ -160,5 +212,5 @@ class DesktopLesson:
 
 LESSONS = {}
 _previous = s4_project
-for _stage in range(5, 12):
+for _stage in range(5, 15):
     _previous = LESSONS[f"s{_stage}"] = DesktopLesson(_stage, _previous)

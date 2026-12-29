@@ -2970,6 +2970,7 @@
       if (step > number && step > 2) $(prefix + "-route").disabled = true;
     }
     if (window.matchMedia("(max-width: 760px)").matches) $("software-path").open = false;
+    else if ($("software-path").open) $("s" + number + "-item").scrollIntoView({ block: "nearest" });
   }
 
   // A 2×2 layout also fits a phone. Each candidate arrow has its own endpoints
@@ -3176,14 +3177,16 @@
     $(prefix + "output").open = false;
     for (const item of items) {
       const field = log.match(/\[FAIL\] (\w+):/)?.[1];
-      const target = !item.ok && (inputs.find(input => input.name === field) ||
-        inputs.find(input => item.message.includes(input.name)));
+      const target = !item.ok && (inputs.find(input => input.name === (field || item.field)) ||
+        inputs.find(input => item.message.includes(input.name)) ||
+        inputs.find(input => input.name === "threshold" && !input.value && item.message.includes("阈值")) ||
+        inputs.find(input => input.name === "scenario" && item.message.includes("场景")));
       const row = document.createElement(target ? "button" : "p");
       row.className = item.ok ? "software-ok" : "software-revise";
       row.textContent = (item.ok ? "✓ " : "待改 · ") + item.message;
       if (target) {
         row.type = "button";
-        row.textContent += "　定位代码 →";
+        row.textContent += ["threshold", "scenario"].includes(target.name) ? "　定位需求 →" : "　定位代码 →";
         row.addEventListener("click", () => target.focus());
       }
       feedback.append(row);
@@ -3236,6 +3239,20 @@
       const controls = $("qt-practice").content.cloneNode(true);
       for (const node of controls.querySelectorAll("[data-part]")) node.id = prefix + node.dataset.part;
       for (const node of controls.querySelectorAll("[data-sql]")) node.hidden = number < 7;
+      if (number < 13) {
+        controls.querySelector("[data-part=package]").remove();
+        controls.querySelector("[data-part=distribution]").remove();
+      }
+      if (number >= 12) {
+        controls.querySelector("[data-part=build-commands]").textContent =
+          "cmake -S . -B build -DCMAKE_CXX_COMPILER=g++ -DBUILD_TESTING=ON\n" +
+          "cmake --build build --parallel 2\nctest --test-dir build --output-on-failure --no-tests=error";
+      }
+      if (number === 14) {
+        controls.querySelector("[data-folder]").textContent = "ReadLog";
+        for (const name of controls.querySelectorAll("[data-app]")) name.textContent = "readlog";
+        controls.querySelector("legend").after($("s14-plan"));
+      }
       $("software-dialog").append(controls.querySelector("footer"));
       lesson.append(controls);
       $(prefix + "export").download = "CppAppLab-S" + number + ".zip";
@@ -3262,21 +3279,36 @@
     const image = $(prefix + "preview");
     const source = $(prefix + "source");
     const screenshot = $(prefix + "window");
+    const packageLink = $(prefix + "package");
     return {
       resumeSaved: true,
       messages: {
-        NEW: "补全三个位置，运行 Qt 验收",
+        NEW: number === 14 ? "选择阈值，写验收场景并补全代码" : "补全三个位置，运行本机验收",
         REVISE: "查看反馈与日志，修改后再试",
-        PASS: "S" + number + " 已通过，可下载源码"
+        PASS: number === 14 ? "S1–S14 全部通过" : "S" + number + " 已通过，可下载源码"
       },
       archive: "/project.zip",
-      checking: "正在构建并验收 Qt 窗口，请稍候…",
+      checking: packageLink ? "正在本机构建、测试并打包，请稍候…" : "正在本机构建并测试，请稍候…",
       prepare(data) {
         $(prefix + "filename").textContent = data?.filename || "";
         prepareCodeEditor(number, data, data?.tips);
       },
       reflect(data, choices, passed) {
         source.textContent = data?.template.replace(/__(\w+)__/g, (match, key) => choices[key] || match) || "";
+        if (number === 14) {
+          const threshold = Number(choices.threshold);
+          const boundary = $("s14-boundary");
+          const hint = threshold
+            ? "边界检查 · " + threshold + " 不计入超限，" + (threshold + 1) + " 是第一个超限值。"
+            : "例如，录入 80 和 81，重启后保留两条，超限 1 条。";
+          if (boundary.textContent !== hint) boundary.textContent = hint;
+        }
+        if (packageLink) {
+          packageLink.hidden = !passed;
+          if (passed) packageLink.href = "/api/v1/software-track/s" + number + "/package?revision=" +
+            encodeURIComponent(data.revision);
+          else packageLink.removeAttribute("href");
+        }
         screenshot.hidden = !passed;
         if (!passed) {
           image.removeAttribute("src");

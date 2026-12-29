@@ -1482,3 +1482,27 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 #s10-example button:hover, #s10-example button[aria-pressed="true"] { background: var(--selected); border-color: var(--accent); }
 #s10-example figcaption { margin-top: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.qt-distribution { border-left: 3px solid var(--accent); padding: 8px 12px; font-size: 13px; background: var(--selected); }
+#s14-plan { margin: 6px 0 16px; border: 1px solid var(--border); border-radius: 6px; padding: 12px; }
+.reading-fields { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 10px; }
+.reading-fields label { font-size: 13px; font-weight: 600; }
+.reading-fields input, .reading-fields select {
+  display: block; width: 100%; min-height: 40px; margin-top: 4px; padding: 6px 9px;
+  font: 14px/1.6 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  background: var(--field); color: var(--text); border-radius: 4px; border: 1px solid var(--border);
+}
+#s14-plan p { font-size: 13px; margin: 8px 0 0; color: var(--muted); }
+#s14-plan #s14-boundary { color: var(--accent); }
+@media (max-width: 760px), (min-width: 761px) and (max-width: 865px) {
+  .reading-fields { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 570px) {
+  :is(#s13-footer, #s14-footer)[data-status="PASS"] {
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px;
+  }
+  :is(#s13-footer, #s14-footer) span[role=status] { grid-column: 1 / -1; }
+  :is(#s13-footer, #s14-footer) a { text-align: center; grid-column: span 3; padding-block: 6px; }
+  #s13-footer button { grid-column: span 2; }
+  #s14-footer button { grid-column: span 3; }
+}

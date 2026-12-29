@@ -330,7 +330,7 @@
     <div class="software-body">
       <details id="software-path" class="software-path" open>
         <summary>课程路线 · S1–S14</summary>
-        <p>S1–S11 依次解锁。S12–S14 尚未开放。进度与 W 系列分开保存。</p>
+        <p>S1–S14 已全部开放，按顺序解锁。进度与 W 系列分开保存。</p>
         <ol id="software-route">
           <li id="s1-item" aria-current="step"><button type="button" id="s1-route"><b>S1</b>软件需求分析与功能分解</button></li>
           <li id="s2-item"><button type="button" id="s2-route" disabled><b>S2</b>工程创建、CMake、Git</button></li>
@@ -343,9 +343,9 @@
           <li id="s9-item"><button type="button" id="s9-route" disabled><b>S9</b>多线程与界面响应</button></li>
           <li id="s10-item"><button type="button" id="s10-route" disabled><b>S10</b>图表与实时数据可视化</button></li>
           <li id="s11-item"><button type="button" id="s11-route" disabled><b>S11</b>插件化与模块扩展</button></li>
-          <li><b>S12</b>自动化测试与持续集成</li>
-          <li><b>S13</b>软件打包、安装与升级</li>
-          <li><b>S14</b>综合软件开发实践</li>
+          <li id="s12-item"><button type="button" id="s12-route" disabled><b>S12</b>自动化测试与持续集成</button></li>
+          <li id="s13-item"><button type="button" id="s13-route" disabled><b>S13</b>软件打包、安装与升级</button></li>
+          <li id="s14-item"><button type="button" id="s14-route" disabled><b>S14</b>综合软件开发实践</button></li>
         </ol>
       </details>
       <article id="software-lesson">
@@ -714,17 +714,84 @@ settings.setValue(key, enabled);</pre>
           <p>此时应提示“重复检查不可用”。验证新增任务和折线图仍能工作，退出后还原文件名。接口不匹配时应提示“重复检查版本不符”。只有插件成功检查且没有发现重复时，才应显示 0 项。</p>
         </details>
       </article>
+      <article id="s12-lesson" class="qt-lesson" data-step="12" hidden>
+        <header class="s2-heading">
+          <h3 id="s12-title" tabindex="-1">S12 · 自动化测试与持续集成</h3>
+          <button id="s12-back" class="secondary-button" type="button">返回 S11</button>
+        </header>
+        <p>给任务管理器加入空白标题回归测试 <code>cli.blank</code>，补全 GitHub Actions 配置，让每次代码变更都能在 Windows 和 Ubuntu 上接受同一套检查。</p>
+        <details class="s3-ref">
+          <summary>构建通过，为什么还要检查测试有没有运行？</summary>
+          <p>用 <code>matrix.os</code> 覆盖 Windows 和两版 Ubuntu。配置时打开 <code>BUILD_TESTING</code>，构建后用 CTest 运行测试并输出失败原因。<code>ctest -N</code> 只列出测试，配置错误还可能导致没有任何测试被登记。</p>
+          <p>工作台核对三处固定候选，在本机运行 CMake 和 CTest。源码 ZIP 包含 <code>.github/workflows/ci.yml</code>。整个练习都在本机完成，工作台不会上传代码或触发远程构建。</p>
+        </details>
+        <details class="s3-ref">
+          <summary>如何证明 cli.blank 能发现错误？</summary>
+          <p>把三个空格作为一个参数传给 <code>todo</code>，预期退出码为 2，标准输出为空，标准错误输出 <code>Invalid title</code>。检查脚本在 <code>tests/cli_blank.cmake</code>。</p>
+          <p>在解压的练习副本中完成构建，单独运行以下命令。然后将 <code>src/main.cpp</code> 中无效标题分支的退出码暂改为 0，重新构建并运行测试。观察失败信息，恢复退出码后再验证一次。</p>
+          <pre>ctest --test-dir build -R cli.blank --output-on-failure</pre>
+        </details>
+      </article>
+      <article id="s13-lesson" class="qt-lesson" data-step="13" hidden>
+        <header class="s2-heading">
+          <h3 id="s13-title" tabindex="-1">S13 · 软件打包、安装与升级</h3>
+          <button id="s13-back" class="secondary-button" type="button">返回 S12</button>
+        </header>
+        <p>把任务管理器和重复检查插件装到正确的位置。升级时替换程序，保留用户任务和设置。</p>
+        <details class="s3-ref">
+          <summary>解压后，程序从哪里找到插件和用户数据？</summary>
+          <p>主程序 <code>todo_desktop</code> 放在安装根目录，插件 <code>task_duplicates</code> 放在旁边的 <code>task_plugins</code> 子目录。路径与 S11 的加载逻辑一致，复制到新目录后才能继续检查重复项。</p>
+          <p>用户数据应放在 <code>QStandardPaths::AppLocalDataLocation</code>。如果把数据库与程序放在同一目录，替换目录就可能丢失历史任务。</p>
+        </details>
+        <details class="s3-ref">
+          <summary>怎样验证安装与升级？</summary>
+          <p>先检查本机生成的压缩包能否解压启动。用第一版写入任务，再运行新目录中的版本，核对任务和设置仍在。用一组重复标题确认插件也能被找到。</p>
+          <p>从源码复现时，完成构建后在工程根目录使用 Python 3.10 或更高版本，运行 <code>python tools/package.py build</code>。Ubuntu 使用 <code>python3</code>。通过验证的压缩包位于 <code>dist</code>。</p>
+        </details>
+      </article>
+      <article id="s14-lesson" class="qt-lesson" data-step="14" hidden>
+        <header class="s2-heading">
+          <h3 id="s14-title" tabindex="-1">S14 · 综合软件开发实践</h3>
+          <button id="s14-back" class="secondary-button" type="button">返回 S13</button>
+        </header>
+        <p>独立完成实验读数簿 <strong>ReadLog</strong>。先定阈值、写验收场景，再实现输入校验、超限统计和保存。导出的工程只包含读数簿。</p>
+        <details class="s3-ref">
+          <summary>如何定义有效输入和超限？</summary>
+          <p>去掉首尾空白后，只接受由十进制数字组成的 0–100 整数，包含两个端点。空白、正负号、小数和越界值都应被拒绝。只有严格大于阈值的读数才算超限。</p>
+          <p>以阈值 80 为例，依次记录 0、80、100，列表应有三条，只有 100 标为“超限”。重启后检查顺序和统计结果。</p>
+        </details>
+        <details class="s3-ref">
+          <summary>怎样验证重启、失败与交付？</summary>
+          <p>按回车或点击“记录”提交读数。输入 101 时总数应保持不变。测试会模拟数据库拒绝写入，检查程序是否提示保存失败，保留输入和原记录供重试。</p>
+          <p>用 <code>readings.contracts</code> 验证业务规则，用 <code>desktop.s14</code> 验证界面。给程序传入 <code>--self-test</code> 时，成功会输出 <code>READLOG_OK</code>。</p>
+        </details>
+        <div id="s14-plan">
+          <div class="reading-fields">
+            <label>超限阈值
+              <select id="s14-threshold" name="threshold" aria-describedby="s14-boundary">
+                <option value="">请选择</option><option>50</option><option>80</option><option>90</option>
+              </select>
+            </label>
+            <label>我的验收场景
+              <input id="s14-scenario" name="scenario" type="text" minlength="12" maxlength="320" autocomplete="off" placeholder="写下输入、重启后的记录和超限条数" aria-describedby="s14-criteria s14-boundary">
+            </label>
+          </div>
+          <p id="s14-criteria">用 12–320 个字写出阈值、一个高于阈值且不超过 100 的读数、重启后保留或恢复的记录，以及超限条数。</p>
+          <p id="s14-boundary" aria-live="polite">例如，录入 80 和 81，重启后保留两条，超限 1 条。</p>
+        </div>
+      </article>
       <template id="qt-practice">
         <details class="s3-ref">
           <summary>准备开发环境与运行源码</summary>
           <p>验收和本地构建需要 CMake、C++17 编译器与 Qt 6.2 或更高版本的 Qt 6 Widgets。Windows 请使用与 UCRT64 编译器匹配的 Qt，并确认系统有简体中文字体。Ubuntu 22.04 / 24.04 可安装 <code>fonts-noto-cjk libgl-dev libgl1-mesa-dev qt6-base-dev</code>。</p>
           <p data-sql>本课还需要 Qt 6 SQL 模块和 QSQLITE 驱动。Ubuntu 可安装 <code>libqt6sql6-sqlite</code>。CTest 使用临时数据库模拟故障，不会改动个人任务。</p>
-          <p>下载的是源码工程。解压到新目录，在含 <code>CMakeLists.txt</code> 的根目录用单配置生成器构建。</p>
+          <p>将源码 ZIP 解压到新目录，在含 <code>CMakeLists.txt</code> 的根目录用单配置生成器构建。</p>
           <p>Windows 在原生 UCRT64 环境中给首行追加 <code>-G Ninja</code>。Ubuntu 可以使用默认生成器。</p>
-          <pre>cmake -S . -B build -DCMAKE_CXX_COMPILER=g++
+          <pre data-part="build-commands">cmake -S . -B build -DCMAKE_CXX_COMPILER=g++
 cmake --build build --target todo_desktop</pre>
-          <p>在有图形桌面的终端中启动。Windows 运行 <code>.\build\todo_desktop.exe</code>，Ubuntu 运行 <code>./build/todo_desktop</code>。</p>
+          <p>在有图形桌面的终端中启动。Windows 运行 <code>.\build\<span data-app>todo_desktop</span>.exe</code>，Ubuntu 运行 <code>./build/<span data-app>todo_desktop</span></code>。</p>
         </details>
+        <p data-part="distribution" class="qt-distribution">应用压缩包供练习自用，仅验证当前平台的安装与启动。将压缩包解压到新目录，进入 <code data-folder>TaskBook</code>。Windows 使用 ZIP 包中的 <code>.\<span data-app>todo_desktop</span>.exe</code>，Ubuntu 使用对应版本 tar.gz 包中的 <code>./<span data-app>todo_desktop</span></code>。</p>
         <div data-part="feedback" class="qt-feedback" tabindex="-1" hidden></div>
         <details data-part="output" hidden>
           <summary>查看构建与验收日志</summary>
@@ -737,7 +804,7 @@ cmake --build build --target todo_desktop</pre>
         </figure>
         <fieldset data-part="work" disabled hidden>
           <legend>补全 <code data-part="filename"></code></legend>
-          <p>在下方三个位置各补一行。可以手写或点击“候选”对比，工作台只编译本课列出的写法。</p>
+          <p>在下方三个位置各补一行。可以手写或点击“候选”对比，工作台仅接受本课列出的写法。</p>
           <div data-part="files" class="s2-editor qt-files"></div>
           <details class="s3-ref">
             <summary>查看完整文件及当前填写内容</summary>
@@ -748,6 +815,7 @@ cmake --build build --target todo_desktop</pre>
           <span data-part="status" role="status"></span>
           <button data-part="reload" type="button" class="secondary-button" hidden>重新读取</button>
           <a data-part="export" hidden>下载源码 ZIP</a>
+          <a data-part="package" download hidden>应用压缩包</a>
           <button data-part="save" type="button" class="secondary-button" disabled>保存草稿</button>
           <button data-part="check" type="button" class="primary-button" disabled>构建并验收</button>
         </footer>

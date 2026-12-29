@@ -40,7 +40,8 @@ def inspect(root, sha):
                 ensure(z.testzip() is None and info["source_commit"] == sha and info["version"] == TAG[1:]
                        and info["profile"] == "native-online", "Wrong Windows candidate")
                 ensure({"CppAppLab.exe", "bin/cppapplab.exe", "course/software/S14.md", "prepare-runtime.py",
-                        "provenance/software-tools.json"} <= set(z.namelist()), "Incomplete Windows candidate")
+                        "provenance/software-tools.json", "Dev-PowerShell.cmd",
+                        "private-toolchain.cmake"} <= set(z.namelist()), "Incomplete Windows candidate")
         else:
             with tarfile.open(path) as t:
                 metas = [m for m in t if m.name.endswith("/BUILD-INFO.txt")]
@@ -85,7 +86,7 @@ def notes(assets):
 
 ### Windows x64 原生版
 
-完整解压到可写的短英文目录，双击 `CppAppLab.exe`。首次联网从 python.org、repo.msys2.org 和 GitHub 的 Git for Windows 下载并校验私有工具。无需 WSL 或手动安装 Python、Git、Qt、Ninja、GoogleTest。首次准备完成后可离线使用。需要真实符号链接的练习可能要求开启 Windows 开发人员模式。
+完整解压到可写的短英文目录，双击 `CppAppLab.exe`。首次联网从 python.org、repo.msys2.org 和 GitHub 的 Git for Windows 下载并校验私有工具。无需 WSL 或手动安装 Python、Git、Qt、Ninja、GoogleTest。首次准备完成后可离线使用。独立编译导出项目时，双击 `Dev-PowerShell.cmd` 打开开发终端。需要真实符号链接的练习可能要求开启 Windows 开发人员模式。
 
 ### Ubuntu 22.04 / 24.04 x86_64
 

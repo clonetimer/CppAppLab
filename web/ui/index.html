@@ -556,7 +556,7 @@ auto result = service.add("交报告");</pre>
           <div id="s4-files" class="s2-editor"></div>
           <details class="s3-ref">
             <summary>在 Windows 或 Ubuntu 上复现测试</summary>
-            <p>解压到新目录，在工程根目录打开开发终端。Windows 使用 UCRT64，在第一行末尾加 <code>-G Ninja</code>。Ubuntu 使用默认生成器。</p>
+            <p>解压到新目录，在工程根目录打开开发终端。Windows 学员包可双击 <code>Dev-PowerShell.cmd</code> 打开已配置的终端。使用独立 UCRT64 时，在第一行末尾加 <code>-G Ninja</code>。Ubuntu 使用默认生成器。</p>
             <pre>cmake -S . -B build -DCMAKE_CXX_COMPILER=g++ -DBUILD_TESTING=ON
 cmake --build build
 cd build
@@ -786,7 +786,7 @@ settings.setValue(key, enabled);</pre>
           <p>验收和本地构建需要 CMake、C++17 编译器与 Qt 6.2 或更高版本的 Qt 6 Widgets。Windows 请使用与 UCRT64 编译器匹配的 Qt，并确认系统有简体中文字体。Ubuntu 22.04 / 24.04 可安装 <code>fonts-noto-cjk libgl-dev libgl1-mesa-dev qt6-base-dev</code>。</p>
           <p data-sql>本课还需要 Qt 6 SQL 模块和 QSQLITE 驱动。Ubuntu 可安装 <code>libqt6sql6-sqlite</code>。CTest 使用临时数据库模拟故障，不会改动个人任务。</p>
           <p>将源码 ZIP 解压到新目录，在含 <code>CMakeLists.txt</code> 的根目录用单配置生成器构建。</p>
-          <p>Windows 在原生 UCRT64 环境中给首行追加 <code>-G Ninja</code>。Ubuntu 可以使用默认生成器。</p>
+          <p>Windows 学员包请打开 <code>Dev-PowerShell.cmd</code> 并进入源码目录。独立 UCRT64 环境在首行追加 <code>-G Ninja</code>。Ubuntu 可以使用默认生成器。</p>
           <pre data-part="build-commands">cmake -S . -B build -DCMAKE_CXX_COMPILER=g++
 cmake --build build --target todo_desktop</pre>
           <p>在有图形桌面的终端中启动。Windows 运行 <code>.\build\<span data-app>todo_desktop</span>.exe</code>，Ubuntu 运行 <code>./build/<span data-app>todo_desktop</span></code>。</p>

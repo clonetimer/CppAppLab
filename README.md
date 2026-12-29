@@ -15,7 +15,7 @@
 
 1. 将整个 ZIP 解压到可写的短英文路径，例如 `D:\CppLab`。双击 `CppAppLab.exe`，保持启动窗口开启。
 2. 首次启动需要联网。启动器从 Python、MSYS2 和 Git for Windows 的发布源下载并校验文件，在程序目录配置私有 Python、UCRT64 GCC、CMake、Git、Qt 6 及 SQLite 驱动。无需 WSL，也无需手动安装 Ninja 或 GoogleTest。下载中断后可重新启动。
-3. 准备完成后在浏览器中学习。后续可复用已配置的工具。需要排查时，在解压目录的 PowerShell 中运行 `.\CppAppLab.exe --verify-tools`。命令行帮助可通过 `.\cppapplab.cmd --help` 查看。
+3. 准备完成后在浏览器中学习。要在工作台外编译导出的源码，请双击 `Dev-PowerShell.cmd`，再用 `cd` 进入源码目录。后续可复用已配置的工具。需要排查时，在解压目录的 PowerShell 中运行 `.\CppAppLab.exe --verify-tools`。命令行帮助可通过 `.\cppapplab.cmd --help` 查看。
 
 部分课程需要创建符号链接。系统拒绝创建时，请检查 Windows 开发人员模式。若 Qt 窗口的中文显示为方框，请检查简体中文字体。
 

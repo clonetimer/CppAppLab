@@ -44,10 +44,12 @@ def prepare(package: Path, scratch: Path, env: dict[str, str], port: int) -> lis
     subprocess.run([launcher, "--verify-tools"], cwd=scratch, env=env, check=True, timeout=1800)
     assert (package / "runtime/python.exe").is_file() and (package / "toolchain/.ready").is_file()
     subprocess.run([launcher, "--cli", "--help"], cwd=scratch, env=env, check=True, timeout=30)
+    subprocess.run([str(package / "Dev-PowerShell.cmd"), "--check"], cwd=scratch, env=env,
+                   check=True, timeout=60)
     return [launcher, "--no-browser", "--port", str(port)]
 
 
-def use_private_exports(package: Path, scratch: Path) -> None:
+def use_private_exports(package: Path) -> None:
     # Only the *test client* rebuilds downloads with these settings. The
     # independently launched product has to discover all the tools itself.
     prefix = package / "toolchain"
@@ -58,12 +60,12 @@ def use_private_exports(package: Path, scratch: Path) -> None:
                 "COMPILER_PATH", "LIBRARY_PATH", "GCC_EXEC_PREFIX"}:
             os.environ.pop(key)
     tools, mingit = prefix / "bin", prefix / "mingit/cmd"
-    toolchain = scratch / "export-toolchain.cmake"
-    toolchain.write_text(f"set(CMAKE_SYSROOT [==[{prefix.as_posix()}]==])\n", encoding="utf-8")
+    toolchain = package / "private-toolchain.cmake"
+    assert toolchain.is_file()
     os.environ.update(PATH=os.pathsep.join(map(str, (tools, mingit, system / "System32", system))),
                       GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
                       CMAKE_TOOLCHAIN_FILE=str(toolchain), CMAKE_PREFIX_PATH=str(prefix),
-                      CMAKE_GENERATOR="Ninja")
+                      CMAKE_GENERATOR="Ninja", CPPAPPLAB_NATIVE_SYSROOT=str(prefix))
     for name in ("git", "cmake", "ctest", "g++", "ninja"):
         expected = (mingit if name == "git" else tools) / (name + ".exe")
         actual = shutil.which(name)
@@ -106,7 +108,7 @@ def main(package: Path) -> None:
                 try:
                     with patch.dict(os.environ):
                         if WINDOWS:
-                            use_private_exports(package, scratch)
+                            use_private_exports(package)
                         exercise(page, base, images)
                     workspace = Path(env["HOME"]) / "cppapplab-work"
                     assert all((workspace / f".software-s{stage}.package").stat().st_size > 0

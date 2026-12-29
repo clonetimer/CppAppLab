@@ -149,7 +149,10 @@ def exercise_s3(page, base, images, document):
             assert archive.read("todo/docs/design.md").decode() == s3_design.DOCUMENT
             archive.extractall(tmp)
         root = Path(tmp) / "todo"
-        subprocess.run(["g++", "-std=c++17", "-Iinclude", "-include", "task_design.hpp",
+        # Direct compiler invocations do not use CMAKE_TOOLCHAIN_FILE.
+        prefix = os.environ.get("CPPAPPLAB_NATIVE_SYSROOT") if os.name == "nt" else None
+        flags = ["--sysroot=" + Path(prefix).as_posix()] if prefix else []
+        subprocess.run(["g++", *flags, "-std=c++17", "-Iinclude", "-include", "task_design.hpp",
                         "-fsyntax-only", "src/task.cpp", "src/main.cpp"], cwd=root, check=True, timeout=60)
         git = subprocess.check_output(["git", "status", "--porcelain", "-uall"], cwd=root, text=True, timeout=20)
         assert set(git.splitlines()) == {"?? docs/design.md", "?? include/task_design.hpp"}, git

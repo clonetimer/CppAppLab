@@ -131,6 +131,10 @@ class OnlineTests(unittest.TestCase):
             self.assertFalse(any(p.startswith(("toolchain/", "runtime/", "EXTERNAL_TOOLCHAIN")) for p in z.namelist()))
             self.assertEqual(z.read("provenance/software-tools.json"), extra.read_bytes())
             self.assertEqual(z.read("prepare-runtime.py"), build.PREPARE.read_bytes())
+            shell = z.read("Dev-PowerShell.cmd")
+            self.assertIn(b"--sysroot=", shell)
+            self.assertNotIn(b"\n", shell.replace(b"\r\n", b""))
+            self.assertIn(b"CMAKE_SYSROOT", z.read("private-toolchain.cmake"))
             z.extractall(self.root)
         self.assertEqual((path.parent / "SHA256SUMS").read_text(), f"{digest(path)}  {path.name}\n")
 

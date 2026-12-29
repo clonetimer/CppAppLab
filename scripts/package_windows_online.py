@@ -25,6 +25,10 @@ README = """# CppAppLab · Windows x64 原生版 · 教学体系 R1
 
 无需 WSL、管理员安装或手动配置 Python、Git、GCC、Qt、CMake、Ninja、GoogleTest。依赖位于当前目录的 `runtime` 和 `toolchain` 中。需要符号链接的课程在系统限制创建链接时可能需要启用开发人员模式。若中文窗口显示方框，请检查简体中文字体。
 
+## 独立编译导出的工程
+
+在首次准备完成后，双击 `Dev-PowerShell.cmd`。用 `cd` 进入导出的源码目录，再执行教程里的 Git、CMake 或 g++ 命令。该终端自动定位解压后的编译器、系统头文件和 Qt，关闭后不影响其他项目。若移动过安装目录，请在新的构建目录重新配置工程。
+
 ## 检查与恢复
 
 在解压目录的 PowerShell 中运行 `.\\CppAppLab.exe --verify-tools` 检查开发环境，运行 `.\\cppapplab.cmd --help` 查看命令行帮助。下载中断后重新启动即可继续使用已通过校验的缓存。若文件不完整，请重新解压到新的空目录，保留原有工作区。
@@ -79,6 +83,9 @@ def package(full: Path, lean: Path, out: Path, extra_lock: Path) -> Path:
                     "course/software/S14.md", "THIRD_PARTY_NOTICES.md"} <= archive.files.keys():
                 raise ValueError("Missing R1 programs, course or notices")
             archive.bytes("prepare-runtime.py", PREPARE.read_bytes())
+            shell = PREPARE.with_name("Dev-PowerShell.cmd").read_text(encoding="ascii")
+            archive.bytes("Dev-PowerShell.cmd", shell.replace("\n", "\r\n").encode("ascii"))
+            archive.bytes("private-toolchain.cmake", PREPARE.with_name("private-toolchain.cmake").read_bytes())
             archive.bytes("provenance/software-tools.json", extra)
             archive.bytes("README.md", README.encode("utf-8"))
             for name, args in (("cppapplab.cmd", "--cli "), ("Start-CppAppLab.cmd", "")):

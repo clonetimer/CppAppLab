@@ -330,10 +330,10 @@
     <div class="software-body">
       <details id="software-path" class="software-path" open>
         <summary>课程路线 · S1–S14</summary>
-        <p>当前开放 S1，后续课程按顺序开放。进度与 W 系列分开保存。</p>
+        <p>S1 通过后可进入 S2。S3–S14 尚未开放。进度与 W 系列分开保存。</p>
         <ol id="software-route">
-          <li aria-current="step"><b>S1</b>软件需求分析与功能分解</li>
-          <li><b>S2</b>工程创建、CMake、Git</li>
+          <li id="s1-item" aria-current="step"><button type="button" id="s1-route"><b>S1</b>软件需求分析与功能分解</button></li>
+          <li id="s2-item"><button type="button" id="s2-route" disabled><b>S2</b>工程创建、CMake、Git</button></li>
           <li><b>S3</b>UML、模块划分与接口设计</li>
           <li><b>S4</b>常用设计模式与解耦</li>
           <li><b>S5</b>Qt 基础与窗口开发</li>
@@ -393,13 +393,81 @@
         </details>
         <p class="software-note">检查时会保存答案，并按固定要点提供反馈。请另行核对文字是否符合用户原意。通过后可导出 Markdown 需求规格。</p>
       </article>
+      <article id="s2-lesson" hidden>
+        <header class="s2-heading">
+          <h3 tabindex="-1" id="s2-title">S2 · 工程创建、CMake 与 Git</h3>
+          <button id="s2-back" type="button">返回 S1</button>
+        </header>
+        <p>从空目录创建命令行项目 <code>todo</code>，完成标题检查，构建并提交到本地 Git 仓库。数据持久化留到 S7。</p>
+        <details class="s2-spec">
+          <summary>回看 S1 需求规格</summary>
+          <pre id="s2-requirements"></pre>
+        </details>
+        <div id="s2-feedback" tabindex="-1" hidden></div>
+        <details id="s2-output" hidden>
+          <summary>查看实际命令与输出</summary>
+          <pre tabindex="0" id="s2-log"></pre>
+        </details>
+        <fieldset id="s2-work" disabled>
+          <div class="s2-nav">
+            <button id="s2-build-open" type="button" aria-pressed="true">1　新建与构建</button>
+            <button id="s2-git-open" type="button" aria-pressed="false">2　Git 版本管理</button>
+          </div>
+          <section id="s2-build">
+            <p>在四个文件中各补一行。工作台会创建目录、写入文件并运行 CMake。可手写或点击候选代码，本课只验证所列写法。</p>
+            <div class="s2-nav s2-tabs" aria-label="工程文件">
+              <button type="button" data-s2-file="cmake">CMakeLists.txt</button>
+              <button type="button" data-s2-file="header">include/task.hpp</button>
+              <button type="button" data-s2-file="logic">src/task.cpp</button>
+              <button type="button" data-s2-file="main">src/main.cpp</button>
+            </div>
+            <div id="s2-files"></div>
+            <details class="software-example">
+              <summary>如何构建、运行和定位错误？</summary>
+              <p>在工程根目录用 <code>cmake -S . -B build</code> 生成构建文件，再用 <code>cmake --build build</code> 编译和链接。若链接失败，先核对源文件清单和函数签名。</p>
+              <p>Ubuntu 运行 <code>./build/todo Read</code>，Windows 单配置构建运行 <code>.\build\todo.exe Read</code>，预期输出 <code>Added: Read</code>。未传标题或仅含空格、制表符时应输出 <code>Invalid title</code> 并返回 2。</p>
+            </details>
+          </section>
+          <section id="s2-version" hidden>
+            <p>练习在分支上添加演示文件，合并后用一次新提交撤销该改动。每次验收都会创建独立仓库，原项目和你的 Git 设置保持不变。</p>
+            <details class="software-example">
+              <summary>为什么要切换分支、合并和撤销？</summary>
+              <ol>
+                <li>在 <code>main</code> 初始化仓库。用 <code>add</code> 暂存工程，提交为 <code>base</code>，留下可回溯的起点。</li>
+                <li>用 <code>switch -c</code> 新建并切换至 <code>feature/demo</code>。工作台会创建 <code>demo.txt</code>，请暂存这个文件并提交为 <code>demo</code>。</li>
+                <li>切回 <code>main</code>，用 <code>merge --no-ff</code> 保留合并节点。</li>
+                <li>发现演示文件不应随软件发布，用 <code>revert -m 1</code> 以合并前的主线为基准撤销改动。最后用 <code>log</code> 确认历史仍在。</li>
+              </ol>
+            </details>
+            <div class="s2-git-grid">
+              <div>
+                <h4>点击命令，依次加入清单</h4>
+                <div id="s2-commands"></div>
+              </div>
+              <div>
+                <label for="s2-git">操作顺序 · 每行一条，可手动调整</label>
+                <textarea id="s2-git" name="git" rows="11" maxlength="2048" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="先初始化仓库，再暂存项目…"></textarea>
+              </div>
+            </div>
+            <p class="software-note">仅执行本课列出的固定命令。检查通过后，可下载工程与 Git 历史。请解压到新的空目录。</p>
+          </section>
+        </fieldset>
+      </article>
     </div>
-    <footer class="software-footer">
+    <footer class="software-footer" id="s1-footer">
       <span id="software-status" role="status"></span>
       <button id="software-reload" class="secondary-button" type="button" hidden>重新读取</button>
       <a id="software-export" download="S1-requirements.md" hidden>导出需求规格</a>
       <button id="software-save" class="secondary-button" type="button" disabled>保存草稿</button>
       <button id="software-check" class="primary-button" type="button" disabled>检查需求</button>
+      <button id="s2-open" type="button" class="primary-button" hidden>进入 S2 →</button>
+    </footer>
+    <footer class="software-footer" id="s2-footer" hidden>
+      <span id="s2-status" role="status"></span>
+      <button id="s2-reload" type="button" class="secondary-button" hidden>重新读取</button>
+      <a id="s2-export" download="CppAppLab-S2.zip" hidden>下载工程 ZIP</a>
+      <button id="s2-save" type="button" class="secondary-button" disabled>保存草稿</button>
+      <button id="s2-check" type="button" class="primary-button" disabled>构建并检查</button>
     </footer>
   </dialog>
 </body>

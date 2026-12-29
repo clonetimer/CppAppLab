@@ -37,6 +37,7 @@ import knowledge_lab
 import modern_cpp
 import modern_projects
 import software_track
+import s2_project
 import wsl_handoff
 import source_transfer
 
@@ -783,6 +784,10 @@ class CppAppLabWebServer(ThreadingHTTPServer):
                 "unavailable": bool(truncated or exit_code in (126, 127))}
 
     def foundation_guard(self, parts: list[str]):
+        # These lessons have independent revision locks. Do not block unrelated
+        # native workspace reads for the duration of a clean CMake build.
+        if parts[:3] == ["api", "v1", "software-track"]:
+            return nullcontext()
         # Serialize source import with ordinary web operations that can open,
         # write, build or check the same foundation workspace.
         if NATIVE_WINDOWS or (len(parts) >= 4 and parts[:2] == ["api", "v1"] and
@@ -1822,15 +1827,21 @@ class CppAppLabRequestHandler(BaseHTTPRequestHandler):
             revision = parse_qs(urlsplit(self.path).query).get("revision")
             if snapshot["status"] != "PASS" or revision != [str(snapshot["revision"])]:
                 raise ApiError(409, "请重新打开软件开发课程，确认当前版本已通过检查。")
-            # Render the exact checked snapshot, never unsaved input or a path from the client.
-            lines = ["# 个人任务管理软件 · 首版需求规格", "", "S1 · 单人离线使用"]
-            for field, title in (("requirement", "功能需求"), ("acceptance", "验收场景"),
-                                 ("boundary", "边界情况"), ("excluded", "首版不做的功能")):
-                lines.extend(["", "## " + title, ""])
-                # Indentation keeps learner text literal in Markdown (including HTML and links).
-                lines.extend("    " + line for line in snapshot["answers"][field].splitlines())
-            self._send_bytes(200, "text/markdown; charset=utf-8", ("\n".join(lines) + "\n").encode(),
+            self._send_bytes(200, "text/markdown; charset=utf-8",
+                             software_track.specification(snapshot).encode("utf-8"),
                              attachment="CppAppLab-S1-requirements.md")
+            return
+        if parts in (["software-track", "s2"], ["software-track", "s2", "project.zip"]):
+            try:
+                if len(parts) == 2:
+                    self._send_json(200, s2_project.load(self.server.workspace_root))
+                else:
+                    revisions = parse_qs(urlsplit(self.path).query).get("revision", [])
+                    archive = s2_project.download(self.server.workspace_root,
+                                                  revisions[0] if len(revisions) == 1 else "")
+                    self._send_bytes(200, "application/zip", archive, attachment="CppAppLab-S2-todo.zip")
+            except software_track.TrackError as exc:
+                raise ApiError(exc.status, str(exc)) from exc
             return
         if parts == ["modern-projects"]:
             projects = modern_projects.catalog()
@@ -2110,11 +2121,13 @@ class CppAppLabRequestHandler(BaseHTTPRequestHandler):
                         raise ApiError(exc.status, str(exc)) from exc
                     self._send_json(200, result)
                     return
-                if len(parts) == 4 and parts[:3] == ["api", "v1", "software-track"]:
-                    if parts[3] not in {"save", "check"}:
+                if (len(parts) == 4 and parts[:3] == ["api", "v1", "software-track"] or
+                        len(parts) == 5 and parts[:4] == ["api", "v1", "software-track", "s2"]):
+                    if parts[-1] not in {"save", "check"}:
                         raise ApiError(404, "Unknown software course action.")
                     try:
-                        result = software_track.submit(self.server.workspace_root, parts[3], self._read_json())
+                        lesson = s2_project if len(parts) == 5 else software_track
+                        result = lesson.submit(self.server.workspace_root, parts[-1], self._read_json())
                     except software_track.TrackError as exc:
                         raise ApiError(exc.status, str(exc)) from exc
                     self._send_json(200, result)

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import zipfile
 from pathlib import Path
 import sys
 import tempfile
@@ -12,6 +14,92 @@ sys.path.insert(0, str(ROOT / "web/server"))
 from cppapplab_web import CppAppLabWebServer
 
 W_CATALOG = "4dd7b15e2ec0e80af93967bacfbfd150dd83433e30ac66060a0db2f66cb2e228"
+
+
+def exercise_s2(page, base, images, document):
+    from playwright.sync_api import expect
+    import s2_build
+    import s2_git
+
+    lesson = page.locator("#s2-lesson")
+    export = page.locator("#s2-export")
+
+    def status(value):
+        expect(lesson).to_have_attribute("data-status", value, timeout=120000)
+
+    def fill(field, line):
+        page.locator(f'[data-s2-file="{field}"]').click()
+        page.locator(f'#s2-files [name="{field}"]').fill(line)
+
+    def check(expected):
+        with page.expect_response(lambda r: r.url.endswith("/s2/check"), timeout=120000) as response:
+            page.locator("#s2-check").click()
+        data = response.value.json()
+        assert data.get("status") == expected, str(data.get("feedback") or data)[:3000]
+        status(expected)
+        return data
+
+    page.locator("#s2-open").click()
+    status("NEW")
+    assert "交报告" in page.locator("#s2-requirements").text_content()
+    for field, options in s2_build.OPTIONS.items():
+        fill(field, options[1 if field == "cmake" else 0])
+    page.locator("#s2-save").click()
+    status("DRAFT")
+    page.locator("#software-close").click()
+    page.reload()
+    expect(page.locator("#progress-summary")).to_contain_text("0 / 25")
+    page.locator("#software-open").click()
+    page.locator("#s2-open").click()
+    status("DRAFT")
+    expect(page.locator('#s2-files [name="cmake"]')).to_have_value(s2_build.OPTIONS["cmake"][1])
+    page.screenshot(path=images / "S2-build.png")
+    failed = check("REVISE")
+    assert not failed["feedback"][0]["ok"] and "链接" in failed["feedback"][0]["message"]
+    expect(export).to_be_hidden()
+    page.locator("#s2-build-open").click()
+    fill("cmake", s2_build.OPTIONS["cmake"][0])
+    built = check("REVISE")
+    assert [item["ok"] for item in built["feedback"]] == [True, False]
+    assert built["feedback"][0]["log"].count("[PASS]") == 3
+    page.locator("#s2-git-open").click()
+    expect(page.locator("#s2-commands button")).to_have_count(10)
+    page.locator("#s2-git").fill(s2_git.SOLUTION)
+    page.screenshot(path=images / "S2-git.png")
+    checked = check("PASS")
+    assert [item["ok"] for item in checked["feedback"]] == [True, True]
+    href = base + export.get_attribute("href")
+    page.screenshot(path=images / "S2-checked.png")
+    with page.expect_download() as result:
+        export.click()
+
+    with tempfile.TemporaryDirectory(prefix="S2 export ") as temp:
+        with zipfile.ZipFile(result.value.path()) as package:
+            assert package.testzip() is None
+            package.extractall(temp)
+        project = Path(temp) / "todo"
+        assert (project / "requirements.md").read_text(encoding="utf-8") == document
+        assert not (project / "demo.txt").exists()
+        assert not (project / "build").exists()
+
+        def run(*args):
+            return subprocess.check_output(args, cwd=project, timeout=90, text=True).strip()
+
+        assert run("git", "rev-list", "--count", "--all") == "4"
+        run("git", "fsck", "--full")
+        run("cmake", "-S", ".", "-B", "build", "-DCMAKE_CXX_COMPILER=g++")
+        run("cmake", "--build", "build", "--parallel", "2")
+        executable = project / "build" / ("todo.exe" if os.name == "nt" else "todo")
+        assert run(str(executable), "Read a book") == "Added: Read a book"
+        assert not run("git", "status", "--porcelain")
+    page.set_viewport_size({"width": 375, "height": 740})
+    page.locator("#s2-build-open").click()
+    assert lesson.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    page.screenshot(path=images / "S2-mobile.png")
+    page.locator("#s2-back").click()
+    page.set_viewport_size({"width": 1366, "height": 768})
+    print("[PASS] S2 real link error, CMake 3/3, Git 4 commits, extracted ZIP clean rebuild")
+    return href
 
 
 def exercise(page, base, images):
@@ -27,6 +115,7 @@ def exercise(page, base, images):
     rejected = page.request.post(route + "/save", data={}, headers={"Origin": base})
     assert rejected.status == 403 and rejected.headers.get("connection") == "close"
     assert page.request.get(route + "/specification.md").status == 409
+    assert page.request.get(route + "/s2").status == 409
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     # Exercise the offline editor fallback on each platform.
@@ -93,6 +182,8 @@ def exercise(page, base, images):
         export.click()
     document = result.value.path().read_text(encoding="utf-8")
     assert "交报告" in document and "云同步" in document and "空格" in document
+    project_link = exercise_s2(page, base, images, document)
+    assert page.request.get(project_link).status == 200
     page.set_viewport_size({"width": 375, "height": 740})
     page.locator("#software-close").click()
     page.locator("#software-open").click()
@@ -104,6 +195,8 @@ def exercise(page, base, images):
     page.locator("#software-save").click()
     status("STALE")
     assert page.request.get(href).status == 409
+    assert page.request.get(project_link).status == 409
+    expect(page.locator("#s2-open")).to_be_hidden()
     assert page.request.get(tasks).json() == before
     assert not errors, errors
     print("[PASS]", health["execution_environment"], "S1 draft, restore, feedback, export, stale; W1-W9 unchanged")

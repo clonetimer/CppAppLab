@@ -157,3 +157,16 @@ def submit(workspace_root: Path, action: str, payload: dict) -> dict:
             except (OSError, modern_projects.ProjectError) as exc:
                 raise TrackError(500, "S1 记录保存失败，请检查可用空间和工作区权限。") from exc
         return _view(record)
+
+
+def specification(snapshot: dict) -> str:
+    """Use precisely the same Markdown for the S1 download and S2 repository."""
+    if snapshot["status"] != "PASS":
+        raise TrackError(409, "请先在 S1 完成并通过需求自查，再开始 S2。")
+    lines = ["# 个人任务管理软件 · 首版需求规格", "", "S1 · 单人离线使用"]
+    for field, title in (("requirement", "功能需求"), ("acceptance", "验收场景"),
+                         ("boundary", "边界情况"), ("excluded", "首版不做的功能")):
+        lines.extend(["", "## " + title, ""])
+        # Indentation keeps learner text literal in Markdown (including HTML and links).
+        lines.extend("    " + line for line in snapshot["answers"][field].splitlines())
+    return ("\n".join(lines) + "\n")

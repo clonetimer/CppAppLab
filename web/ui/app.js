@@ -2956,11 +2956,252 @@
     }
   }
 
+  // S2 edits fixed slots in the same templates the local CMake check builds.
+  function bindSoftwareProject(reloadS1) {
+    const lesson = $("s2-lesson");
+    const fields = $("s2-work");
+    const footer = $("s2-footer");
+    const feedback = $("s2-feedback");
+    const download = $("s2-export");
+    const status = $("s2-status");
+    const git = $("s2-git");
+    const route = "/api/v1/software-track/s2";
+    const guidance = {
+      cmake: "定义名为 todo 的可执行目标。main.cpp 调用的函数由 task.cpp 实现，两个源文件都要交给链接器。",
+      header: "声明 valid_title，返回 bool。标题使用 const std::string& 只读引用。对比 src/task.cpp 中的定义，注意声明末尾的分号。",
+      logic: "空格和制表符不算有效内容。用 find_first_not_of 找第一个非空白字符，找不到时会得到 std::string::npos。",
+      main: "校验未通过才进入错误分支。这里要写 if 和左花括号，右花括号已给出。"
+    };
+    const files = [...document.querySelectorAll("[data-s2-file]")];
+    const inputs = { git };
+    const messages = {
+      NEW: "补全四个文件，每个文件一行",
+      DRAFT: "草稿已保存",
+      EDITING: "修改尚未保存",
+      REVISE: "查看反馈，修改后再试",
+      STALE: "内容有变化，请重新检查",
+      PASS: "S2 已通过，可下载工程"
+    };
+    let record = null;
+    let busy = false;
+    let dirty = false;
+    let error = "";
+
+    function answers() {
+      return Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, input.value]));
+    }
+
+    function fill(input, value) {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.focus();
+    }
+
+    function chooseFile(key) {
+      for (const tab of files) {
+        const name = tab.dataset.s2File;
+        tab.setAttribute("aria-pressed", String(name === key));
+        $("s2-panel-" + name).hidden = name !== key;
+      }
+    }
+
+    function chooseStage(version) {
+      $("s2-build").hidden = version;
+      $("s2-version").hidden = !version;
+      $("s2-build-open").setAttribute("aria-pressed", String(!version));
+      $("s2-git-open").setAttribute("aria-pressed", String(version));
+      $("s2-check").textContent = version ? "构建并验收 Git" : "构建并检查";
+    }
+
+    function prepareFiles(data) {
+      $("s2-files").replaceChildren();
+      files.forEach((tab, index) => {
+        const key = tab.dataset.s2File;
+        const path = tab.textContent;
+        const [above, below] = data.templates[path].split("__LINE__");
+        const panel = document.createElement("section");
+        panel.id = "s2-panel-" + key;
+        const hint = document.createElement("p");
+        hint.id = "s2-task-" + key;
+        hint.textContent = guidance[key];
+        const code = document.createElement("div");
+        code.className = "s2-editor";
+        const prefix = document.createElement("pre");
+        const suffix = document.createElement("pre");
+        prefix.textContent = above.slice(0, above.lastIndexOf("\n"));
+        suffix.textContent = below.replace(/^\n/, "");
+        const input = document.createElement("input");
+        inputs[key] = input;
+        input.name = key;
+        input.maxLength = 320;
+        input.autocomplete = "off";
+        input.spellcheck = false;
+        input.setAttribute("autocapitalize", "off");
+        input.setAttribute("aria-label", path + " 待补全的代码行");
+        input.setAttribute("aria-describedby", hint.id);
+        input.placeholder = "在此补一行代码";
+        code.append(prefix, input, suffix);
+        const choices = document.createElement("details");
+        choices.className = "s2-options";
+        const title = document.createElement("summary");
+        title.textContent = "对比两种写法 · 点击填入";
+        choices.append(title);
+        const options = data.options[key].slice();
+        if (index % 2 === 0) options.reverse();
+        for (const line of options) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = line;
+          button.addEventListener("click", () => fill(input, line));
+          choices.append(button);
+        }
+        panel.append(hint, code, choices);
+        $("s2-files").append(panel);
+      });
+      $("s2-commands").replaceChildren();
+      for (const command of data.git_commands) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = command;
+        button.addEventListener("click", () => {
+          fill(git, [git.value.trimEnd(), command].filter(Boolean).join("\n"));
+          git.scrollTop = git.scrollHeight;
+        });
+        $("s2-commands").append(button);
+      }
+    }
+
+    function showFeedback(items) {
+      feedback.replaceChildren();
+      for (const item of items) {
+        const line = document.createElement("p");
+        line.className = item.ok ? "software-ok" : "software-revise";
+        line.textContent = (item.ok ? "✓ " : "待改 · ") + (item.field === "build" ? "构建　" : "Git　") + item.message;
+        feedback.append(line);
+      }
+      $("s2-output").open = false;
+      $("s2-log").textContent = items.map(item => item.log).filter(Boolean).join("\n\n");
+    }
+
+    function render() {
+      const current = error ? "ERROR" : busy ? "LOADING" : dirty ? "EDITING" : record?.status;
+      lesson.dataset.status = footer.dataset.status = current || "NEW";
+      fields.hidden = !record;
+      fields.disabled = busy || !record;
+      $("s2-back").disabled = $("s1-route").disabled = busy;
+      $("s2-reload").hidden = !error;
+      $("s2-save").disabled = busy || !dirty;
+      $("s2-check").disabled = busy || !record;
+      download.hidden = current !== "PASS";
+      if (download.hidden) download.removeAttribute("href");
+      else download.href = route + "/project.zip?revision=" + encodeURIComponent(record.revision);
+      status.textContent = error || messages[current] || "";
+      feedback.hidden = dirty || busy || !!error || !record?.feedback.length;
+      $("s2-output").hidden = feedback.hidden || !$("s2-log").textContent;
+      for (const tab of files) {
+        tab.dataset.filled = inputs[tab.dataset.s2File]?.value.trim() ? "yes" : "no";
+      }
+      const commands = git.value.split("\n").map(line => line.trim());
+      for (const button of $("s2-commands").children) button.disabled = commands.includes(button.textContent);
+    }
+
+    async function request(action) {
+      if (busy || (action && !record)) return;
+      if (!action && dirty && !window.confirm("重新读取将替换未保存的工程草稿。继续吗？")) return;
+      busy = true;
+      error = "";
+      render();
+      status.textContent = action === "check" ? "正在构建并检查，请稍候…" : action ? "正在保存…" : "正在读取…";
+      try {
+        const options = action ? { method: "POST", body: { revision: record.revision, answers: answers() } } : {};
+        const data = await api(route + (action ? "/" + action : ""), options);
+        if (!action) {
+          prepareFiles(data);
+          chooseFile(files.find(tab => !data.answers[tab.dataset.s2File])?.dataset.s2File || "cmake");
+          chooseStage(!!data.answers.git || data.feedback.some(item => item.field === "build" && item.ok));
+        }
+        $("s2-requirements").textContent = data.requirements;
+        for (const [key, input] of Object.entries(inputs)) input.value = data.answers[key];
+        showFeedback(data.feedback);
+        record = data;
+        dirty = false;
+        if (action === "check") {
+          const build = data.feedback.find(item => item.field === "build");
+          chooseStage(!!build?.ok);
+          if (build && !build.ok) {
+            const problem = files.find(tab => build.message.includes(tab.textContent));
+            if (problem) chooseFile(problem.dataset.s2File);
+          }
+        }
+      } catch (exc) {
+        error = exc.message + (dirty ? " 本页保留了当前改动。" : "");
+      } finally {
+        busy = false;
+        render();
+      }
+      if (action === "check" && $("software-dialog").open && !feedback.hidden) {
+        feedback.focus({ preventScroll: true });
+        feedback.scrollIntoView({ block: "start" });
+      }
+    }
+
+    function showProject(active) {
+      $("software-lesson").hidden = $("s1-footer").hidden = active;
+      lesson.hidden = footer.hidden = !active;
+      $(active ? "s1-item" : "s2-item").removeAttribute("aria-current");
+      $(active ? "s2-item" : "s1-item").setAttribute("aria-current", "step");
+      if (window.matchMedia("(max-width: 760px)").matches) $("software-path").open = false;
+    }
+
+    function openProject() {
+      if ($("s2-open").hidden || !lesson.hidden) return;
+      showProject(true);
+      lesson.scrollTop = 0;
+      $("s2-title").focus({ preventScroll: true });
+      record = null;
+      $("s2-requirements").textContent = "";
+      request("");
+    }
+
+    function back() {
+      if (lesson.hidden || busy) return;
+      if (dirty && !window.confirm("返回 S1 会丢弃未保存的工程改动，确定返回吗？")) return;
+      dirty = false;
+      showProject(false);
+      reloadS1();
+    }
+
+    $("s2-open").addEventListener("click", openProject);
+    $("s2-route").addEventListener("click", openProject);
+    $("s1-route").addEventListener("click", back);
+    $("s2-back").addEventListener("click", back);
+    $("s2-save").addEventListener("click", () => request("save"));
+    $("s2-check").addEventListener("click", () => request("check"));
+    $("s2-reload").addEventListener("click", () => request(""));
+    $("s2-build-open").addEventListener("click", () => chooseStage(false));
+    $("s2-git-open").addEventListener("click", () => chooseStage(true));
+    for (const tab of files) tab.addEventListener("click", () => chooseFile(tab.dataset.s2File));
+    fields.addEventListener("input", () => {
+      if (!record || busy) return;
+      dirty = Object.entries(answers()).some(([key, value]) => value !== record.answers[key]);
+      render();
+    });
+    return {
+      retain() {
+        if (dirty || busy) return true;
+        showProject(false);
+        return false;
+      },
+      unsaved() { return dirty; }
+    };
+  }
+
   // The software studio owns its draft, revisions and feedback independently
   // of the active C++ workspace, browser history and W-series progress.
   function bindSoftwareTrack() {
     const dialog = $("software-dialog");
     if (!dialog) return;
+    const project = bindSoftwareProject(() => request(""));
     const form = $("software-form");
     const fields = $("software-fields");
     const feedback = $("software-feedback");
@@ -3014,6 +3255,7 @@
       $("software-save").disabled = busy || !dirty || !state.csrfToken;
       $("software-reload").hidden = true;
       exportLink.hidden = busy || current !== "PASS";
+      $("s2-open").hidden = $("s2-route").disabled = exportLink.hidden;
       if (exportLink.hidden) exportLink.removeAttribute("href");
       else exportLink.href = "/api/v1/software-track/specification.md?revision=" +
         encodeURIComponent(record.revision);
@@ -3046,7 +3288,7 @@
         render();
         dialog.dataset.status = "ERROR";
         status.textContent = error.message + (dirty ? " 草稿仍保留在本页。" : "");
-        exportLink.hidden = true;
+        exportLink.hidden = $("s2-open").hidden = $("s2-route").disabled = true;
         $("software-reload").hidden = false;
       }
     }
@@ -3055,6 +3297,7 @@
       if (!state.csrfToken) { toast("请等待工作台连接本地服务。"); return; }
       $("software-path").open = window.matchMedia("(min-width: 761px)").matches;
       dialog.showModal();
+      if (project.retain()) return;
       if (!dirty && !busy) {
         $("software-lesson").scrollTop = 0;
         request("");
@@ -3063,7 +3306,7 @@
     $("software-close").addEventListener("click", () => dialog.close());
     dialog.addEventListener("close", () => {
       $("software-open").focus({ preventScroll: true });
-      if (dirty && !busy) toast("软件开发草稿保留在本页，刷新前请保存。");
+      if ((dirty && !busy) || project.unsaved()) toast("软件开发草稿保留在本页，刷新前请保存。");
     });
     $("software-reload").addEventListener("click", () => request(""));
     $("software-save").addEventListener("click", () => request("save"));
@@ -3075,7 +3318,7 @@
       render();
     });
     window.addEventListener("beforeunload", event => {
-      if (dirty) { event.preventDefault(); event.returnValue = ""; }
+      if (dirty || project.unsaved()) { event.preventDefault(); event.returnValue = ""; }
     });
   }
 

@@ -2,20 +2,16 @@
 from __future__ import annotations
 
 import base64
-import json
 from pathlib import Path
-import stat
 import threading
 
-import modern_projects
 import s2_build
 import s2_git
 import software_track
-from software_track import TrackError, digest, encode
+from software_track import TrackError, digest, read_project, write_project
 
 _FIELDS = ("cmake", "header", "logic", "main", "git")
 _STATE = ".software-s2.json"
-_LIMIT = 1024 * 1024
 _LOCK = threading.Lock()
 _CHECK = threading.Lock()
 
@@ -31,28 +27,8 @@ def _answers(data) -> dict:
 
 
 def _read(path: Path) -> dict:
-    try:
-        modern_projects.directory(path.parent)
-        try:
-            st = path.lstat()
-        except FileNotFoundError:
-            return {"answers": dict.fromkeys(_FIELDS, ""), "build": None, "git": None, "zip": ""}
-        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
-            raise ValueError
-        data = json.loads(modern_projects.read_file(path, _LIMIT))
-        if not isinstance(data, dict) or data.pop("checksum", None) != digest(data):
-            raise ValueError
-        if set(data) != {"answers", "build", "git", "zip"} or not isinstance(data["zip"], str):
-            raise ValueError
-        _answers(data["answers"])
-        for key in ("build", "git"):
-            item = data[key]
-            if item is not None and (not isinstance(item, dict) or type(item.get("ok")) is not bool or
-                                     not all(isinstance(item.get(k), str) for k in ("key", "message", "log"))):
-                raise ValueError
-        return data
-    except (OSError, ValueError, RecursionError, modern_projects.ProjectError) as exc:
-        raise TrackError(400, "无法读取 S2 记录，已保留原文件。请检查工作区。") from exc
+    initial = {"answers": dict.fromkeys(_FIELDS, ""), "build": None, "git": None, "zip": ""}
+    return read_project(path, "S2", initial, _answers, ("build", "git"))
 
 
 def _keys(s1: dict, answers: dict) -> tuple[str, str]:
@@ -159,11 +135,5 @@ def submit(workspace_root: Path, action: str, payload: dict) -> dict:
             for phase, key in zip(("build", "git"), _keys(s1, answers)):
                 if record[phase] and record[phase]["key"] != key:
                     record[phase] = dict(record[phase], key="stale")
-        data = encode(dict(record, checksum=digest(record)))
-        if len(data) > _LIMIT:
-            raise TrackError(413, "工程验收记录过大，原文件已保留。")
-        try:
-            modern_projects.atomic_write(workspace_root / _STATE, data)
-        except (OSError, modern_projects.ProjectError) as exc:
-            raise TrackError(500, "无法保存 S2 练习，请检查工作区权限和可用空间。") from exc
+        write_project(workspace_root / _STATE, "S2", record)
         return _view(s1, record)

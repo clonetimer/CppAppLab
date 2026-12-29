@@ -2957,7 +2957,7 @@
   }
 
   function showSoftwareLesson(number) {
-    ["software-lesson", "s2-lesson", "s3-lesson"].forEach((id, index) => {
+    ["software-lesson", "s2-lesson", "s3-lesson", "s4-lesson"].forEach((id, index) => {
       const prefix = "s" + (index + 1);
       const current = index + 1 === number;
       $(id).hidden = $(prefix + "-footer").hidden = !current;
@@ -2965,6 +2965,7 @@
       else $(prefix + "-item").removeAttribute("aria-current");
     });
     if (number === 1) $("s3-route").disabled = true;
+    if (number < 3) $("s4-route").disabled = true;
     if (window.matchMedia("(max-width: 760px)").matches) $("software-path").open = false;
   }
 
@@ -3008,12 +3009,14 @@
     function arrow(from, to, ends, realize = false) {
       if (!to) return;
       const [x1, y1, x2, y2] = ends[to];
+      const association = from === "TaskService";
       links.append(element("path", {
         d: "M" + x1 + " " + y1 + " L" + x2 + " " + y2,
+        "stroke-dasharray": association ? "none" : "5 4",
         stroke: realize ? "var(--green)" : "var(--accent)",
         "marker-end": realize ? "url(#s3-real)" : "url(#s3-dep)"
       }));
-      description.push(from + (realize ? " 实现 " : " 依赖 ") + to);
+      description.push(from + (realize ? " 实现 " : association ? " 持有引用 " : " 依赖 ") + to);
     }
     arrow("TaskView", answers.view, {
       TaskService: [2 + w, 32, right, 32],
@@ -3033,25 +3036,153 @@
     diagram.setAttribute("aria-label", description.join("，") || "任务管理类图，选择对象后显示关系");
   }
 
-  function bindSoftwareDesign(reloadS1, openProject) {
-    const route = "/api/v1/software-track/s3";
-    const lesson = $("s3-lesson");
-    const fields = $("s3-work");
-    const inputs = [...fields.querySelectorAll("select")];
-    const feedback = $("s3-feedback");
-    const status = $("s3-status");
-    const download = $("s3-export");
+  function previewDesign(choices) {
+    drawTaskDiagram(choices);
+    const blank = {
+      reject: "返回 InvalidTitle，不写入。",
+      write: "先写入再报错，存储中会留下无效任务。",
+      accept: "按有效标题新增，任务列表可能出现空行。"
+    };
+    const failure = {
+      bool: "save 返回 false 时，add 可以返回 StorageError，成功时返回 Added。",
+      void: "void 没有返回值。若不使用异常或其他通道，服务无法判断写入结果。",
+      print: "打印标题无法告诉服务是否保存成功。"
+    };
+    const invalid = document.createElement("p");
+    const contract = document.createElement("p");
+    invalid.textContent = "输入三个空格 → " + (blank[choices.invalid] || "选择处理策略，观察是否写入。");
+    contract.textContent = "保存“交报告”失败 → " + (failure[choices.contract] || "选择接口声明，观察错误如何传回。");
+    $("s3-preview").replaceChildren(invalid, contract);
+  }
+
+  // The C++ skeleton stays read-only. Every candidate is supplied by the same
+  // local verifier as the source file that will be built and exported.
+  function prepareServiceEditor(data) {
+    const files = $("s4-files");
+    const tasks = {
+      guard: ["校验标题", "在保存前复用 S2 的校验。想一想只含空格的字符串是否为空。"],
+      dispatch: ["调用存储", "把标题原样交给构造时传入的对象，只调用一次 save。"],
+      result: ["返回新增结果", "此处校验已经通过。依据保存结果，区分写入成功和存储错误。"],
+      append: ["保留新增顺序", "连续新增 A、B 后，列表中的第一条仍应是 A。"]
+    };
+    $("s4-header").textContent = data?.header || "";
+    files.replaceChildren();
+    if (!data) return;
+    let index = 0;
+    for (const chunk of data.template.split(/^ +__(\w+)__\n/gm)) {
+      if (!Object.hasOwn(tasks, chunk)) {
+        if (chunk) {
+          const code = document.createElement("pre");
+          code.textContent = chunk;
+          files.append(code);
+        }
+        continue;
+      }
+      const [title, hint] = tasks[chunk];
+      const slot = document.createElement("div");
+      slot.className = "s4-slot";
+      const input = document.createElement("input");
+      input.name = chunk;
+      input.autocomplete = "off";
+      input.spellcheck = false;
+      input.maxLength = 320;
+      input.placeholder = ++index + " · " + title;
+      input.setAttribute("autocapitalize", "off");
+      input.setAttribute("aria-label", input.placeholder);
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.textContent = "候选";
+      toggle.setAttribute("aria-label", "对比写法 · " + title);
+      const panel = document.createElement("div");
+      panel.className = "s2-options";
+      panel.id = "s4-options-" + chunk;
+      const prompt = document.createElement("span");
+      prompt.id = "s4-hint-" + chunk;
+      prompt.textContent = hint;
+      panel.append(prompt);
+      input.setAttribute("aria-describedby", prompt.id);
+      toggle.setAttribute("aria-controls", panel.id);
+      function expand(visible) {
+        panel.hidden = !visible;
+        toggle.setAttribute("aria-expanded", String(visible));
+      }
+      expand(false);
+      toggle.addEventListener("click", () => expand(panel.hidden));
+      const options = data.options[chunk].slice();
+      if (index === 1 || index === 4) options.reverse();
+      for (const line of options) {
+        const option = document.createElement("button");
+        option.type = "button";
+        option.textContent = line;
+        option.addEventListener("click", () => {
+          input.value = line;
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          expand(false);
+          input.focus();
+        });
+        panel.append(option);
+      }
+      slot.append(input, toggle, panel);
+      files.append(slot);
+    }
+  }
+
+  function serviceFeedback(items, inputs) {
+    const feedback = $("s4-feedback");
+    feedback.replaceChildren();
+    const log = items.map(item => item.log).filter(Boolean).join("\n\n");
+    $("s4-log").textContent = log;
+    $("s4-output").open = false;
+    for (const item of items) {
+      const field = log.match(/\[FAIL\] (\w+):/)?.[1];
+      const target = inputs.find(input => input.name === field || item.message.includes(input.name));
+      const row = document.createElement(target ? "button" : "p");
+      row.className = item.ok ? "software-ok" : "software-revise";
+      row.textContent = (item.ok ? "✓ " : "待改 · ") + item.message;
+      if (target) {
+        row.type = "button";
+        row.textContent += "　定位代码 →";
+        row.addEventListener("click", () => target.focus());
+      }
+      feedback.append(row);
+    }
+  }
+
+  function designFeedback(items, inputs) {
     const labels = { view: "界面依赖", service: "业务依赖", implementation: "存储实现",
       contract: "接口声明", invalid: "无效标题" };
+    const feedback = $("s3-feedback");
+    feedback.replaceChildren();
+    for (const item of items) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = item.ok ? "software-ok" : "software-revise";
+      row.textContent = (item.ok ? "✓ " : "待改 · ") + labels[item.field] + "　" + item.message;
+      row.addEventListener("click", () => inputs.find(input => input.name === item.field)?.focus());
+      feedback.append(row);
+    }
+  }
+
+  // S3 and S4 have separate revisions but share loading, conflict handling and
+  // navigation. Backtracking always reloads the previous lesson's snapshot.
+  function bindSoftwareExercise(number, config, navigate) {
+    const prefix = "s" + number;
+    const part = id => $(prefix + "-" + id);
+    const route = "/api/v1/software-track/" + prefix;
+    const lesson = part("lesson");
+    const fields = part("work");
+    const feedback = part("feedback");
+    const status = part("status");
+    const download = part("export");
+    const next = $("s" + (number + 1) + "-open");
     const messages = {
-      NEW: "先为三个模块选择依赖或实现对象",
       EDITING: "修改尚未保存",
-      DRAFT: "设计草稿已保存",
-      REVISE: "点击反馈可定位到对应选项",
-      STALE: "上游内容已变更，请重新检查设计",
-      PASS: "S3 已通过，可下载设计"
+      DRAFT: "草稿已保存",
+      STALE: "内容已变更，请重新检查",
+      ...config.messages
     };
     let record = null;
+    let inputs = [];
     let busy = false;
     let dirty = false;
     let error = "";
@@ -3060,65 +3191,42 @@
       return Object.fromEntries(inputs.map(input => [input.name, input.value]));
     }
 
-    function preview() {
-      const choices = answers();
-      drawTaskDiagram(choices);
-      const blank = {
-        reject: "返回 InvalidTitle，不写入。",
-        write: "先写入再报错，存储中会留下无效任务。",
-        accept: "按有效标题新增，任务列表可能出现空行。"
-      };
-      const failure = {
-        bool: "save 返回 false 时，add 可以返回 StorageError，成功时返回 Added。",
-        void: "void 没有返回值。若不使用异常或其他通道，服务无法判断写入结果。",
-        print: "打印标题无法告诉服务是否保存成功。"
-      };
-      const invalid = document.createElement("p");
-      const contract = document.createElement("p");
-      invalid.textContent = "输入三个空格 → " + (blank[choices.invalid] || "选择处理策略，观察是否写入。");
-      contract.textContent = "保存“交报告”失败 → " + (failure[choices.contract] || "选择接口声明，观察错误如何传回。");
-      $("s3-preview").replaceChildren(invalid, contract);
-    }
-
     function render() {
       const current = error ? "ERROR" : busy ? "LOADING" : dirty ? "EDITING" : record?.status;
-      lesson.dataset.status = $("s3-footer").dataset.status = current || "NEW";
+      lesson.dataset.status = part("footer").dataset.status = current || "NEW";
       status.textContent = error || messages[current] || "";
       fields.hidden = !record;
       fields.disabled = busy || !record;
-      $("s3-back").disabled = $("s2-route").disabled = $("s1-route").disabled = busy;
-      $("s3-reload").hidden = !error;
-      $("s3-save").disabled = busy || !dirty;
-      $("s3-check").disabled = busy || !record;
+      part("back").disabled = busy;
+      for (let i = 1; i < number; i++) $("s" + i + "-route").disabled = busy;
+      part("reload").hidden = !error;
+      part("save").disabled = busy || !dirty;
+      part("check").disabled = busy || !record;
       download.hidden = current !== "PASS";
       if (download.hidden) download.removeAttribute("href");
-      else download.href = route + "/design.zip?revision=" + encodeURIComponent(record.revision);
+      else download.href = route + config.archive + "?revision=" + encodeURIComponent(record.revision);
+      if (next) next.hidden = $("s" + (number + 1) + "-route").disabled = download.hidden;
       feedback.hidden = busy || dirty || !!error || !record?.feedback.length;
-      if (record && !busy) preview();
+      if (part("output")) part("output").hidden = feedback.hidden || !part("log").textContent;
+      if (record && !busy) config.preview?.(answers());
     }
 
     async function request(action) {
       if (busy || (action && !record)) return;
-      if (!action && dirty && !window.confirm("重新读取将替换未保存的设计，继续吗？")) return;
+      if (!action && dirty && !window.confirm("重新读取将替换未保存的改动，继续吗？")) return;
       error = "";
       busy = true;
       render();
-      status.textContent = action === "check" ? "正在检查设计…" : action ? "正在保存…" : "正在读取…";
+      status.textContent = action === "check" ? config.checking : action ? "正在保存…" : "正在读取…";
       try {
         const options = action ? { method: "POST", body: { revision: record.revision, answers: answers() } } : {};
         const data = await api(route + (action ? "/" + action : ""), options);
-        $("s3-requirements").textContent = data.requirements;
-        $("s3-source").textContent = data.source;
-        for (const input of inputs) input.value = data.answers[input.name];
-        feedback.replaceChildren();
-        for (const item of data.feedback) {
-          const row = document.createElement("button");
-          row.type = "button";
-          row.className = item.ok ? "software-ok" : "software-revise";
-          row.textContent = (item.ok ? "✓ " : "待改 · ") + labels[item.field] + "　" + item.message;
-          row.addEventListener("click", () => inputs.find(input => input.name === item.field)?.focus());
-          feedback.append(row);
+        if (!action) {
+          config.prepare(data);
+          inputs = [...fields.querySelectorAll("select, input")];
         }
+        for (const input of inputs) input.value = data.answers[input.name];
+        config.feedback(data.feedback, inputs);
         record = data;
         dirty = false;
       } catch (exc) {
@@ -3133,47 +3241,87 @@
       }
     }
 
-    function open() {
-      if ($("s2-lesson").hidden || $("s3-open").hidden) return;
-      showSoftwareLesson(3);
+    function load() {
+      showSoftwareLesson(number);
       lesson.scrollTop = 0;
-      $("s3-title").focus({ preventScroll: true });
+      part("title").focus({ preventScroll: true });
       record = null;
-      $("s3-requirements").textContent = $("s3-source").textContent = "";
+      config.prepare(null);
       request("");
+    }
+    function open() {
+      if ($("s" + (number - 1) + "-lesson").hidden || part("open").hidden) return;
+      load();
     }
     function back(destination) {
       if (lesson.hidden || busy) return;
-      if (dirty && !window.confirm("离开 S3 会丢弃未保存的设计，确定离开吗？")) return;
+      if (dirty && !window.confirm("离开 S" + number + " 会丢弃未保存的改动，确定离开吗？")) return;
       dirty = false;
-      showSoftwareLesson(1);
-      if (destination === 1) reloadS1();
-      else openProject();
+      navigate(destination);
     }
 
-    $("s3-open").addEventListener("click", open);
-    $("s3-route").addEventListener("click", open);
-    $("s1-route").addEventListener("click", () => back(1));
-    $("s2-route").addEventListener("click", () => back(2));
-    $("s3-back").addEventListener("click", () => back(2));
-    $("s3-save").addEventListener("click", () => request("save"));
-    $("s3-check").addEventListener("click", () => request("check"));
-    $("s3-reload").addEventListener("click", () => request(""));
-    fields.addEventListener("change", () => {
+    part("open").addEventListener("click", open);
+    part("route").addEventListener("click", open);
+    for (let i = 1; i < number; i++) $("s" + i + "-route").addEventListener("click", () => back(i));
+    part("back").addEventListener("click", () => back(number - 1));
+    part("save").addEventListener("click", () => request("save"));
+    part("check").addEventListener("click", () => request("check"));
+    part("reload").addEventListener("click", () => request(""));
+    fields.addEventListener("input", () => {
       if (!record || busy) return;
       dirty = inputs.some(input => input.value !== record.answers[input.name]);
       render();
     });
-    window.addEventListener("resize", () => {
-      if (!lesson.hidden && record) drawTaskDiagram(answers());
+    if (config.preview) window.addEventListener("resize", () => {
+      if (!lesson.hidden && record) config.preview(answers());
     });
     return {
+      load,
       retain() {
         if (!busy && !dirty) return false;
-        if (record) preview();
+        if (record) config.preview?.(answers());
         return true;
       },
       unsaved() { return dirty; }
+    };
+  }
+
+  function bindSoftwareDesign(reloadS1, openProject) {
+    function navigate(destination) {
+      if (destination === 3) return design.load();
+      showSoftwareLesson(1);
+      if (destination === 1) reloadS1();
+      else openProject();
+    }
+    const design = bindSoftwareExercise(3, {
+      messages: {
+        NEW: "先为三个模块选择依赖或实现对象",
+        REVISE: "点击反馈可定位到对应选项",
+        PASS: "S3 已通过，可下载设计"
+      },
+      archive: "/design.zip",
+      checking: "正在检查设计…",
+      prepare(data) {
+        $("s3-requirements").textContent = data?.requirements || "";
+        $("s3-source").textContent = data?.source || "";
+      },
+      preview: previewDesign,
+      feedback: designFeedback
+    }, navigate);
+    const service = bindSoftwareExercise(4, {
+      messages: {
+        NEW: "补全服务和内存存储的四行代码",
+        REVISE: "查看反馈，修改后再测试",
+        PASS: "S4 已通过，可下载工程"
+      },
+      archive: "/project.zip",
+      checking: "正在构建并运行测试，请稍候…",
+      prepare: prepareServiceEditor,
+      feedback: serviceFeedback
+    }, navigate);
+    return {
+      retain() { return design.retain() || service.retain(); },
+      unsaved() { return design.unsaved() || service.unsaved(); }
     };
   }
 
@@ -3508,6 +3656,9 @@
       }
     }
 
+    window.matchMedia?.("(min-width: 761px)")?.addEventListener?.("change", event => {
+      if (dialog.open) $("software-path").open = event.matches;
+    });
     $("software-open").addEventListener("click", () => {
       if (!state.csrfToken) { toast("请等待工作台连接本地服务。"); return; }
       $("software-path").open = window.matchMedia("(min-width: 761px)").matches;

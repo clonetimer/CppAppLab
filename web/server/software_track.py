@@ -175,3 +175,42 @@ def specification(snapshot: dict) -> str:
         # Indentation keeps learner text literal in Markdown (including HTML and links).
         lines.extend("    " + line for line in snapshot["answers"][field].splitlines())
     return ("\n".join(lines) + "\n")
+
+
+PROJECT_LIMIT = 1024 * 1024
+
+
+def read_project(path: Path, lesson: str, initial: dict, validate, phases: tuple[str, ...]) -> dict:
+    """Verify a saved project, including the evidence linked to each build step."""
+    try:
+        modern_projects.directory(path.parent)
+        try:
+            st = path.lstat()
+        except FileNotFoundError:
+            return initial
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+            raise ValueError
+        data = json.loads(modern_projects.read_file(path, PROJECT_LIMIT))
+        if not isinstance(data, dict) or data.pop("checksum", None) != digest(data):
+            raise ValueError
+        if data.keys() != initial.keys() or not isinstance(data.get("zip", ""), str):
+            raise ValueError
+        validate(data["answers"])
+        for key in phases:
+            item = data[key]
+            if item is not None and (not isinstance(item, dict) or type(item.get("ok")) is not bool or
+                                     not all(isinstance(item.get(k), str) for k in ("key", "message", "log"))):
+                raise ValueError
+        return data
+    except (OSError, ValueError, RecursionError, modern_projects.ProjectError) as exc:
+        raise TrackError(400, f"无法读取 {lesson} 记录，已保留原文件。请检查工作区。") from exc
+
+
+def write_project(path: Path, lesson: str, record: dict) -> None:
+    data = encode(dict(record, checksum=digest(record)))
+    if len(data) > PROJECT_LIMIT:
+        raise TrackError(413, "工程验收记录过大，原文件已保留。")
+    try:
+        modern_projects.atomic_write(path, data)
+    except (OSError, modern_projects.ProjectError) as exc:
+        raise TrackError(500, f"无法保存 {lesson} 练习，请检查工作区权限和可用空间。") from exc

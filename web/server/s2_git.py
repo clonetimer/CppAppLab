@@ -25,22 +25,55 @@ _STEPS = (
 SOLUTION = "\n".join(command for command, _ in _STEPS)
 _FILES = {"CMakeLists.txt", ".gitignore", "requirements.md",
           "include/task.hpp", "src/main.cpp", "src/task.cpp"}
+_HOST_GIT: Path | None = None
+
+
+def _find_git(directories: list[Path], name: str) -> Path | None:
+    try:
+        cwd = Path.cwd()
+    except OSError:
+        return None
+    for directory in directories:
+        # Windows executable lookup can implicitly include the current directory.
+        # Only inspect explicit absolute directories, skipping UNC shares as well.
+        if not directory.is_absolute() or directory.drive.startswith("\\\\") or directory == cwd:
+            continue
+        tool = directory / name
+        try:
+            if not directory.samefile(cwd) and tool.is_file() and os.access(tool, os.X_OK):
+                return tool
+        except OSError:
+            continue
+    return None
+
+
+def _windows_path() -> list[Path]:
+    return [Path(entry.strip('"')) for entry in os.environ.get("PATH", "").split(os.pathsep)]
+
+
+def remember_windows_git() -> None:
+    """Called once before the launcher restricts PATH. Do not run anything here."""
+    global _HOST_GIT
+    _HOST_GIT = _find_git(_windows_path(), "git.exe")
+
+
+def _windows_git() -> Path | None:
+    directories = _windows_path()
+    # The selected private tools take precedence. Recheck the saved file at use.
+    if _HOST_GIT is not None:
+        directories.append(_HOST_GIT.parent)
+    for key, suffix in (("ProgramFiles", "Git/cmd"), ("ProgramW6432", "Git/cmd"),
+                        ("LOCALAPPDATA", "Programs/Git/cmd")):
+        root = Path(os.environ.get(key, ""))
+        if root.is_absolute():
+            directories.append(root / suffix)
+    return _find_git(directories, "git.exe")
 
 
 def _git() -> Path | None:
-    # The packaged Windows launcher intentionally restricts PATH to private tools.
-    directories = [Path(p) for p in os.get_exec_path() if Path(p).is_absolute()]
     if os.name == "nt":
-        for key, suffix in (("ProgramFiles", "Git/cmd"), ("ProgramW6432", "Git/cmd"),
-                            ("LOCALAPPDATA", "Programs/Git/cmd")):
-            root = Path(os.environ.get(key, ""))
-            if root.is_absolute():
-                directories.append(root / suffix)
-    for directory in directories:
-        tool = directory / ("git.exe" if os.name == "nt" else "git")
-        if tool.is_file() and os.access(tool, os.X_OK):
-            return tool
-    return None
+        return _windows_git()
+    return _find_git([Path(p) for p in os.get_exec_path()], "git")
 
 
 def _environment(tool: Path, home: Path) -> dict[str, str]:

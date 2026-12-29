@@ -330,12 +330,12 @@
     <div class="software-body">
       <details id="software-path" class="software-path" open>
         <summary>课程路线 · S1–S14</summary>
-        <p>S1–S3 依次解锁。S4–S14 尚未开放。进度与 W 系列分开保存。</p>
+        <p>S1–S4 依次解锁。S5–S14 尚未开放。进度与 W 系列分开保存。</p>
         <ol id="software-route">
           <li id="s1-item" aria-current="step"><button type="button" id="s1-route"><b>S1</b>软件需求分析与功能分解</button></li>
           <li id="s2-item"><button type="button" id="s2-route" disabled><b>S2</b>工程创建、CMake、Git</button></li>
           <li id="s3-item"><button type="button" id="s3-route" disabled><b>S3</b>UML、模块划分与接口设计</button></li>
-          <li><b>S4</b>常用设计模式与解耦</li>
+          <li id="s4-item"><button type="button" id="s4-route" disabled><b>S4</b>常用设计模式与解耦</button></li>
           <li><b>S5</b>Qt 基础与窗口开发</li>
           <li><b>S6</b>信号槽、事件与界面交互</li>
           <li><b>S7</b>SQLite 与数据管理</li>
@@ -469,7 +469,7 @@
         <details class="s3-ref">
           <summary>看例子 · 如何判断依赖和实现？</summary>
           <p>假设订单服务调用 <code>INotifier.send()</code> 发通知，邮件和短信都能实现该接口。服务依赖通知接口，具体发送方式可以替换。</p>
-          <p>画图时，从调用者向它使用的类型画虚线开口箭头，从具体实现向接口画虚线空心三角。箭头指向源代码需要知道的类型，与运行时数据传递方向可能不同。</p>
+          <p>画图时，临时使用某类型时画虚线开口箭头，持有对象引用时用实线关联。具体实现与接口之间用虚线空心三角。箭头指向源代码需要知道的类型，与运行时数据传递方向可能不同。</p>
         </details>
         <div id="s3-feedback" tabindex="-1" hidden></div>
         <fieldset id="s3-work" disabled hidden>
@@ -498,7 +498,7 @@
               <g id="s3-classes"></g>
               <g id="s3-links"></g>
             </svg>
-            <figcaption><span>开口箭头表示依赖</span><span>空心三角表示实现</span>选择后更新连线，提交检查后判断对错。</figcaption>
+            <figcaption><span>虚线依赖 · 实线关联</span><span>空心三角表示实现</span>选择后更新连线，提交检查后判断对错。</figcaption>
           </figure>
           <h4>2 · 约定接口与失败行为</h4>
           <p>用 <code>TaskService::add(const std::string&amp; title)</code> 返回 <code>AddResult</code>。界面要能区分添加成功、标题无效和保存失败。</p>
@@ -512,6 +512,58 @@
           </div>
           <div id="s3-preview" aria-live="polite"></div>
           <p class="software-note">本课检查设计选择。通过后可下载含 S2 工程、UML 说明和 C++ 接口声明的 ZIP。具体实现留到 S4。</p>
+        </fieldset>
+      </article>
+      <article id="s4-lesson" hidden>
+        <header class="s2-heading">
+          <h3 id="s4-title" tabindex="-1">S4 · 常用设计模式与解耦</h3>
+          <button id="s4-back" class="secondary-button" type="button">返回 S3</button>
+        </header>
+        <p>用策略模式替换任务的保存方式。让 <code>TaskService</code> 只依赖 S3 的 <code>ITaskStore</code>，既能写入内存，也能在测试中模拟保存失败。</p>
+        <details class="s3-ref">
+          <summary>回看 S3 声明 · include/task_design.hpp</summary>
+          <pre id="s4-header"></pre>
+        </details>
+        <details class="s3-ref">
+          <summary>构造函数注入如何让存储可替换？</summary>
+          <pre>MemoryStore memory;
+TaskService service(memory);
+service.add("买牛奶");
+service.add("寄信");</pre>
+          <p>调用方先创建存储对象，再把它传给服务。构造函数用 <code>store_(store)</code> 让成员引用指向这个对象。存储对象的生命周期要比服务长。</p>
+          <p>两次调用应当保留“买牛奶”“寄信”的顺序。若在 <code>add</code> 中临时创建内存存储，临时对象会随语句结束销毁，调用方看不到保存的内容。</p>
+        </details>
+        <details class="s3-ref">
+          <summary>用测试替身发现绕过接口的问题</summary>
+          <pre>RecordingStore probe;
+TaskService service(probe);
+auto result = service.add("交报告");</pre>
+          <p>测试中的 <code>RecordingStore</code> 会记录调用次数和收到的标题，默认返回 <code>false</code>。试着预测下面的结果，再用 CTest 验证。</p>
+          <ol>
+            <li>只输入空格或制表符，应返回 <code>InvalidTitle</code>，存储调用次数为 0。</li>
+            <li>提交“交报告”，替身应收到一次原始标题。保存失败时应返回 <code>StorageError</code>。若调用次数仍为 0，请检查是否绕过了注入的对象。</li>
+            <li>改用可写的存储重试，成功时应返回 <code>Added</code>，新增规则保持不变。</li>
+          </ol>
+        </details>
+        <div id="s4-feedback" tabindex="-1" hidden></div>
+        <details id="s4-output" hidden>
+          <summary>查看构建、CTest 与命令行日志</summary>
+          <pre id="s4-log" tabindex="0"></pre>
+        </details>
+        <fieldset id="s4-work" disabled hidden>
+          <legend>补全 src/task_service.cpp</legend>
+          <p>每个位置补一行。可以手写或点击“候选”对比写法。工作台只编译本课列出的写法。</p>
+          <div id="s4-files" class="s2-editor"></div>
+          <details class="s3-ref">
+            <summary>在 Windows 或 Ubuntu 上复现测试</summary>
+            <p>解压到新目录，在工程根目录打开开发终端。Windows 使用 UCRT64，在第一行末尾加 <code>-G Ninja</code>。Ubuntu 使用默认生成器。</p>
+            <pre>cmake -S . -B build -DCMAKE_CXX_COMPILER=g++ -DBUILD_TESTING=ON
+cmake --build build
+cd build
+ctest --output-on-failure</pre>
+            <p>在 <code>build</code> 里模拟存储失败。Ubuntu 运行 <code>./todo --fail-save Read</code>，Windows 运行 <code>.\todo.exe --fail-save Read</code>，都应输出 <code>Storage error</code> 并返回 3。</p>
+          </details>
+          <p class="software-note">通过后可下载含原 Git 历史、需求、设计、服务实现和测试的 ZIP。内存存储只在程序运行期间保留数据，S7 再加入 SQLite。</p>
         </fieldset>
       </article>
     </div>
@@ -537,6 +589,14 @@
       <a id="s3-export" download="CppAppLab-S3.zip" hidden>下载设计 ZIP</a>
       <button id="s3-save" type="button" class="secondary-button" disabled>保存草稿</button>
       <button id="s3-check" type="button" class="primary-button" disabled>检查设计</button>
+      <button id="s4-open" type="button" class="primary-button" hidden>进入 S4 →</button>
+    </footer>
+    <footer class="software-footer" id="s4-footer" hidden>
+      <span id="s4-status" role="status"></span>
+      <button id="s4-reload" type="button" class="secondary-button" hidden>重新读取</button>
+      <a id="s4-export" download="CppAppLab-S4.zip" hidden>下载工程 ZIP</a>
+      <button id="s4-save" type="button" class="secondary-button" disabled>保存草稿</button>
+      <button id="s4-check" type="button" class="primary-button" disabled>构建并测试</button>
     </footer>
   </dialog>
 </body>

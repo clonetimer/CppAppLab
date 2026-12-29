@@ -4,6 +4,7 @@ from __future__ import annotations
 from io import BytesIO
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
@@ -27,6 +28,53 @@ PROJECT = {
 
 
 class GitLabTests(unittest.TestCase):
+    def test_launcher_remembers_only_git_without_extending_private_path(self):
+        launcher = Path(__file__).resolve().parents[3] / "packaging/windows/start-native.py"
+        restrict = runpy.run_path(str(launcher))["restrict_tool_path"]
+        with tempfile.TemporaryDirectory() as scratch, patch.object(s2_git, "_HOST_GIT", None):
+            root = Path(scratch).resolve()
+            tools, system = root / "toolchain", root / "Windows"
+            custom = root / "学员 Tools" / "git.exe"
+            private = tools / "bin/git.exe"
+            fallback = root / "Git/cmd/git.exe"
+            for path in (custom, fallback):
+                path.parent.mkdir(parents=True)
+                path.touch(mode=0o755)
+            with patch.dict(os.environ, {"PATH": f'"{custom.parent}"', "ProgramFiles": str(root)}), \
+                    patch.object(subprocess, "Popen") as spawn:
+                before = dict(os.environ)
+                restrict(tools, system)
+                expected = os.pathsep.join(map(str, (tools / "bin", system / "System32", system)))
+                self.assertEqual(dict(os.environ), {**before, "PATH": expected})
+                self.assertEqual(s2_git._windows_git(), custom)
+                private.parent.mkdir(parents=True)
+                private.touch(mode=0o755)
+                self.assertEqual(s2_git._windows_git(), private)
+                private.unlink()
+                custom.unlink()
+                self.assertEqual(s2_git._windows_git(), fallback)
+                spawn.assert_not_called()
+
+    def test_windows_git_ignores_current_and_relative_directories(self):
+        with tempfile.TemporaryDirectory() as scratch, patch.object(s2_git, "_HOST_GIT", None):
+            root = Path(scratch).resolve()
+            (root / "git.exe").touch(mode=0o755)
+            (root / "bin").mkdir()
+            (root / "bin/git.exe").touch(mode=0o755)
+            entries = ["", ".", "bin", str(root), str(root / "bin/..")]
+            settings = {"PATH": os.pathsep.join(entries), "ProgramFiles": "",
+                        "ProgramW6432": "", "LOCALAPPDATA": ""}
+            old = Path.cwd()
+            try:
+                os.chdir(root)
+                with patch.dict(os.environ, settings), patch.object(Path, "is_file") as probe:
+                    s2_git.remember_windows_git()
+                    self.assertIsNone(s2_git._HOST_GIT)
+                    self.assertIsNone(s2_git._windows_git())
+                    probe.assert_not_called()
+            finally:
+                os.chdir(old)
+
     def test_order_and_fixed_project_checked_before_launch(self):
         steps = s2_git.SOLUTION.splitlines()
         swapped = steps.copy()

@@ -49,9 +49,10 @@ def _view(project: dict, record: dict) -> dict:
     else:
         feedback = s3_design.feedback(answers)
         status = "PASS" if all(item["ok"] for item in feedback) else "REVISE"
+    sources = s2_build.sources(project["answers"])
     return dict(revision=digest([project["revision"], record, _key(project, answers)]),
                 answers=answers, status=status, feedback=feedback, requirements=project["requirements"],
-                source=s2_build.sources(project["answers"])["src/task.cpp"])
+                source=sources["src/task.cpp"], title_header=sources["include/task.hpp"])
 
 
 def load(workspace_root: Path) -> dict:

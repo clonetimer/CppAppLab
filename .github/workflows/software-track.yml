@@ -6,6 +6,7 @@ on:
     paths:
       - 'course/software/**'
       - 'web/**'
+      - 'packaging/windows/start-native.py'
       - 'tests/test_software_track_browser.py'
       - '.github/workflows/software-track.yml'
 
@@ -52,8 +53,8 @@ jobs:
           'CMAKE_GENERATOR=Ninja' | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - run: cmake -S . -B build -DCMAKE_CXX_COMPILER=g++ -DBUILD_TESTING=OFF -DCPPAPPLAB_FETCH_GTEST=OFF
       - run: cmake --build build --target cppapplab --parallel 2
-      - name: Check S2 project, Git isolation and S3 C++ contracts
-        run: python -m unittest discover -s web/server/tests -p "test_s[23]*.py" -v
+      - name: Check S2 Git isolation, S3 interfaces and S4 storage behaviour
+        run: python -m unittest discover -s web/server/tests -p "test_s[234]*.py" -v
       - name: Render Chinese lessons on Ubuntu
         if: runner.os == 'Linux'
         run: |
@@ -62,11 +63,11 @@ jobs:
           fc-match :lang=zh-cn
       - run: python -m pip install playwright==1.56.0
       - run: python -m playwright install chromium
-      - name: Exercise S1 through S3 from W1 and validate both exported projects
+      - name: Exercise S1 through S4 from W1 and rebuild the exported projects
         run: python tests/test_software_track_browser.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: S1-S3-browser-${{ matrix.os }}
+          name: S1-S4-browser-${{ matrix.os }}
           path: build/screenshots/*.png
           if-no-files-found: warn

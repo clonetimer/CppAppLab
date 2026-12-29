@@ -16,6 +16,88 @@ from cppapplab_web import CppAppLabWebServer
 W_CATALOG = "4dd7b15e2ec0e80af93967bacfbfd150dd83433e30ac66060a0db2f66cb2e228"
 
 
+def exercise_s4(page, base, images, document):
+    from playwright.sync_api import expect
+    import s3_design
+    import s4_build
+
+    lesson = page.locator("#s4-lesson")
+    export = page.locator("#s4-export")
+
+    def status(value):
+        expect(lesson).to_have_attribute("data-status", value, timeout=120000)
+
+    def field(name):
+        return lesson.locator(f'input[name="{name}"]')
+
+    def check(expected):
+        with page.expect_response(lambda r: r.url.endswith("/s4/check"), timeout=120000) as response:
+            page.locator("#s4-check").click()
+        data = response.value.json()
+        assert data.get("status") == expected, str(data.get("feedback") or data)[:3000]
+        status(expected)
+        return data["feedback"][0]
+
+    page.locator("#s4-open").click()
+    status("NEW")
+    assert page.locator("#s4-header").text_content() == s3_design.HEADER
+    for key, options in s4_build.OPTIONS.items():
+        field(key).fill(options[1 if key == "dispatch" else 0])
+    page.locator("#s4-save").click()
+    status("DRAFT")
+    page.locator("#s4-back").click()
+    page.locator("#s4-open").click()
+    status("DRAFT")
+    expect(field("dispatch")).to_have_value(s4_build.OPTIONS["dispatch"][1])
+    field("dispatch").scroll_into_view_if_needed()
+    page.screenshot(path=images / "S4-edit.png")
+    failed = check("REVISE")
+    assert "[FAIL] dispatch:" in failed["log"] and "注入" in failed["message"], failed
+    expect(export).to_be_hidden()
+    page.screenshot(path=images / "S4-feedback.png")
+    field("dispatch").fill(s4_build.OPTIONS["dispatch"][0])
+    checked = check("PASS")
+    assert "service.contracts" in checked["log"] and checked["log"].count("[PASS]") == 5, checked
+    href = base + export.get_attribute("href")
+    page.screenshot(path=images / "S4-checked.png")
+    with page.expect_download() as result:
+        export.click()
+    with tempfile.TemporaryDirectory(prefix="S4 export ") as tmp:
+        with zipfile.ZipFile(result.value.path()) as archive:
+            assert len(archive.namelist()) == len(set(archive.namelist()))
+            assert archive.testzip() is None
+            assert archive.read("todo/requirements.md").decode() == document
+            assert archive.read("todo/include/task_design.hpp").decode() == s3_design.HEADER
+            assert archive.read("todo/docs/design.md").decode() == s3_design.DOCUMENT
+            archive.extractall(tmp)
+        project = Path(tmp) / "todo"
+        assert subprocess.check_output(["git", "rev-list", "--count", "--all"], cwd=project, timeout=15).strip() == b"4"
+        subprocess.run(["git", "fsck", "--full"], cwd=project, check=True, timeout=30)
+        subprocess.run(["cmake", "-S", ".", "-B", "build", "-DBUILD_TESTING=ON", "-DCMAKE_CXX_COMPILER=g++"],
+                       cwd=project, check=True, timeout=90)
+        subprocess.run(["cmake", "--build", "build", "--parallel", "2"], cwd=project, check=True, timeout=90)
+        build = project / "build"
+        ctest = subprocess.check_output(["ctest", "--output-on-failure"], cwd=build, timeout=45, text=True)
+        assert "service.contracts" in ctest and "cli.add" in ctest, ctest
+        print(ctest)
+        executable = build / ("todo.exe" if os.name == "nt" else "todo")
+        for args, expected in [(["Read"], (0, "Added: Read\n", "")),
+                               (["--fail-save", "Read"], (3, "", "Storage error\n")),
+                               (["--fail-save", "   "], (2, "", "Invalid title\n"))]:
+            run = subprocess.run([str(executable), *args], cwd=build, text=True, capture_output=True, timeout=10)
+            assert (run.returncode, run.stdout, run.stderr) == expected, run
+
+    page.set_viewport_size({"width": 375, "height": 740})
+    field("dispatch").scroll_into_view_if_needed()
+    assert lesson.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    page.screenshot(path=images / "S4-mobile.png")
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.locator("#s4-back").click()
+    expect(page.locator("#s3-lesson")).to_have_attribute("data-status", "PASS")
+    print("[PASS] S4 caught bypassed injection, verified CLI 5/5 and rebuilt extracted CTest project")
+    return href
+
+
 def exercise_s3(page, base, images, document):
     from playwright.sync_api import expect
     import s3_design
@@ -76,10 +158,11 @@ def exercise_s3(page, base, images, document):
     assert lesson.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     page.screenshot(path=images / "S3-mobile.png")
     page.set_viewport_size({"width": 1366, "height": 768})
+    service_link = exercise_s4(page, base, images, document)
     page.locator("#s3-back").click()
     expect(page.locator("#s2-lesson")).to_have_attribute("data-status", "PASS")
     print("[PASS] S3 draft, corrected dependency, UML, Git history and C++17 declarations")
-    return href
+    return href, service_link
 
 
 def exercise_s2(page, base, images, document):
@@ -163,11 +246,10 @@ def exercise_s2(page, base, images, document):
     assert lesson.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     page.screenshot(path=images / "S2-mobile.png")
     page.set_viewport_size({"width": 1366, "height": 768})
-    design_link = exercise_s3(page, base, images, document)
+    design_link, service_link = exercise_s3(page, base, images, document)
     page.locator("#s2-back").click()
-    page.set_viewport_size({"width": 1366, "height": 768})
     print("[PASS] S2 real link error, CMake 3/3, Git 4 commits, extracted ZIP clean rebuild")
-    return href, design_link
+    return href, design_link, service_link
 
 
 def exercise(page, base, images):
@@ -185,6 +267,7 @@ def exercise(page, base, images):
     assert page.request.get(route + "/specification.md").status == 409
     assert page.request.get(route + "/s2").status == 409
     assert page.request.get(route + "/s3").status == 409
+    assert page.request.get(route + "/s4").status == 409
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     # Exercise the offline editor fallback on each platform.
@@ -251,9 +334,10 @@ def exercise(page, base, images):
         export.click()
     document = result.value.path().read_text(encoding="utf-8")
     assert "交报告" in document and "云同步" in document and "空格" in document
-    project_link, design_link = exercise_s2(page, base, images, document)
+    project_link, design_link, service_link = exercise_s2(page, base, images, document)
     assert page.request.get(project_link).status == 200
     assert page.request.get(design_link).status == 200
+    assert page.request.get(service_link).status == 200
     page.set_viewport_size({"width": 375, "height": 740})
     page.locator("#software-close").click()
     page.locator("#software-open").click()
@@ -267,6 +351,7 @@ def exercise(page, base, images):
     assert page.request.get(href).status == 409
     assert page.request.get(project_link).status == 409
     assert page.request.get(design_link).status == 409
+    assert page.request.get(service_link).status == 409
     expect(page.locator("#s2-open")).to_be_hidden()
     assert page.request.get(tasks).json() == before
     assert not errors, errors

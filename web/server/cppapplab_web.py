@@ -39,6 +39,7 @@ import modern_projects
 import software_track
 import s2_project
 import s3_project
+import s4_project
 import wsl_handoff
 import source_transfer
 
@@ -46,6 +47,7 @@ import source_transfer
 SOFTWARE_PROJECTS = {
     "s2": (s2_project, "project.zip", "CppAppLab-S2-todo.zip"),
     "s3": (s3_project, "design.zip", "CppAppLab-S3-design.zip"),
+    "s4": (s4_project, "project.zip", "CppAppLab-S4-todo.zip"),
 }
 
 MAX_CATALOG_BYTES = 64 * 1024

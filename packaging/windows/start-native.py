@@ -32,6 +32,13 @@ def ascii_tool_path(path: Path) -> Path | None:
     return None
 
 
+def restrict_tool_path(tools: Path, system: Path) -> None:
+    # Keep only the S2 Git executable in memory, never its directory on PATH.
+    import s2_git
+    s2_git.remember_windows_git()
+    os.environ["PATH"] = os.pathsep.join((str(tools / "bin"), str(system / "System32"), str(system)))
+
+
 def configure(root: Path, web) -> tuple[Path, Path]:
     if os.name != "nt" or struct.calcsize("P") != 8:
         raise RuntimeError("This package requires 64-bit Windows.")
@@ -76,7 +83,7 @@ def configure(root: Path, web) -> tuple[Path, Path]:
                 ("CMAKE_", "CTEST_", "GTEST_", "PYTHON", "PKG_CONFIG_", "MSYS2_")):
             os.environ.pop(key, None)
     system = Path(os.environ.get("SystemRoot", r"C:\Windows"))
-    os.environ["PATH"] = os.pathsep.join((str(tools / "bin"), str(system / "System32"), str(system)))
+    restrict_tool_path(tools, system)
     os.environ["CMAKE_PREFIX_PATH"] = str(tools)
     # MSYS2 GCC is built with --with-sysroot=/ucrt64 and native headers
     # relative to that root. A relocated prefix must not depend on the

@@ -330,16 +330,16 @@
     <div class="software-body">
       <details id="software-path" class="software-path" open>
         <summary>课程路线 · S1–S14</summary>
-        <p>S1–S4 依次解锁。S5–S14 尚未开放。进度与 W 系列分开保存。</p>
+        <p>S1–S8 依次解锁。S9–S14 尚未开放。进度与 W 系列分开保存。</p>
         <ol id="software-route">
           <li id="s1-item" aria-current="step"><button type="button" id="s1-route"><b>S1</b>软件需求分析与功能分解</button></li>
           <li id="s2-item"><button type="button" id="s2-route" disabled><b>S2</b>工程创建、CMake、Git</button></li>
           <li id="s3-item"><button type="button" id="s3-route" disabled><b>S3</b>UML、模块划分与接口设计</button></li>
           <li id="s4-item"><button type="button" id="s4-route" disabled><b>S4</b>常用设计模式与解耦</button></li>
-          <li><b>S5</b>Qt 基础与窗口开发</li>
-          <li><b>S6</b>信号槽、事件与界面交互</li>
-          <li><b>S7</b>SQLite 与数据管理</li>
-          <li><b>S8</b>配置、日志与异常处理</li>
+          <li id="s5-item"><button type="button" id="s5-route" disabled><b>S5</b>Qt 基础与窗口开发</button></li>
+          <li id="s6-item"><button type="button" id="s6-route" disabled><b>S6</b>信号槽、事件与界面交互</button></li>
+          <li id="s7-item"><button type="button" id="s7-route" disabled><b>S7</b>SQLite 与数据管理</button></li>
+          <li id="s8-item"><button type="button" id="s8-route" disabled><b>S8</b>配置、日志与异常处理</button></li>
           <li><b>S9</b>多线程与界面响应</li>
           <li><b>S10</b>图表与实时数据可视化</li>
           <li><b>S11</b>插件化与模块扩展</li>
@@ -566,6 +566,121 @@ ctest --output-on-failure</pre>
           <p class="software-note">通过后可下载含原 Git 历史、需求、设计、服务实现和测试的 ZIP。内存存储只在程序运行期间保留数据，S7 再加入 SQLite。</p>
         </fieldset>
       </article>
+      <article id="s5-lesson" class="qt-lesson" data-step="5" hidden>
+        <header class="s2-heading">
+          <h3 id="s5-title" tabindex="-1">S5 · Qt 基础与窗口开发</h3>
+          <button id="s5-back" class="secondary-button" type="button">返回 S4</button>
+        </header>
+        <p>把 S4 的任务服务接到 Qt 窗口中。将两条示例任务按顺序放入只读列表，用列表中的实际条数更新统计。</p>
+        <details class="s3-ref">
+          <summary>窗口如何显示任务？</summary>
+          <p><code>QApplication</code> 管理应用。显示窗口后，<code>app.exec()</code> 启动事件循环，窗口才能响应重绘和鼠标操作。把控件交给布局管理器，调整窗口大小时它们会自动排列。</p>
+          <pre>auto* layout = new QVBoxLayout(this);
+auto* list = new QListWidget(this);
+layout-&gt;addWidget(list);</pre>
+          <p>这里的 <code>this</code> 是父窗口。它销毁时会一并释放子控件。服务负责新增任务，窗口通过 <code>addItems</code> 把初始标题放入列表，显示总数前再调用 <code>count()</code>。</p>
+        </details>
+        <details class="s3-ref">
+          <summary>如何验证列表和计数？</summary>
+          <p>示例窗口依次显示“整理项目笔记”“提交周报”，总数应为 2。双击列表项不应开始编辑。若第一条丢失，检查填充列表时是否截去了首项。若列表正确但总数偏大，检查计数表达式。</p>
+        </details>
+      </article>
+      <article id="s6-lesson" class="qt-lesson" data-step="6" hidden>
+        <header class="s2-heading">
+          <h3 id="s6-title" tabindex="-1">S6 · 信号槽、事件与界面交互</h3>
+          <button id="s6-back" class="secondary-button" type="button">返回 S5</button>
+        </header>
+        <p>让“添加”按钮和回车键执行同一条新增流程。根据服务返回的结果决定是否更新列表。本课仍使用内存存储。</p>
+        <details class="s3-ref">
+          <summary>两个信号如何共用一个处理函数？</summary>
+          <p>信号表示某个事件发生了。槽是接收信号时调用的函数。例如，用按钮和输入框触发同一次搜索。</p>
+          <pre>connect(button, &amp;QPushButton::clicked,
+        this, [this] { search(); });
+connect(input, &amp;QLineEdit::returnPressed,
+        this, [this] { search(); });</pre>
+          <p>第三个参数 <code>this</code> 指定接收上下文，窗口销毁时连接随之断开。把新增逻辑集中到 <code>addTask()</code> 中，两种操作就能共用校验和错误处理。</p>
+        </details>
+        <details class="s3-ref">
+          <summary>如何区分新增成功和保存失败？</summary>
+          <p>分别用点击和回车新增不同标题，每次只应增加一项。只输入空格时应提示“标题不能为空”。CTest 中的测试替身拒绝保存时，应提示“保存失败”，保留输入和原列表，便于重试。</p>
+          <p>注意 <code>StorageError</code> 表示标题通过校验但存储出错。只有 <code>Added</code> 表示可以刷新列表并清空输入。</p>
+        </details>
+      </article>
+      <article id="s7-lesson" class="qt-lesson" data-step="7" hidden>
+        <header class="s2-heading">
+          <h3 id="s7-title" tabindex="-1">S7 · SQLite 与数据管理</h3>
+          <button id="s7-back" class="secondary-button" type="button">返回 S6</button>
+        </header>
+        <p>用 SQLite 替换内存存储，把任务写入 <code>tasks.sqlite</code>。重启后应看到原始标题，并保持新增顺序。</p>
+        <details class="s3-ref">
+          <summary>标题里有单引号怎么办？</summary>
+          <p>先准备带占位符的 SQL，再用 <code>bindValue</code> 传入数据。下面用查找作例子，标题中的单引号、空格都由驱动处理。</p>
+          <pre>query.prepare("SELECT id FROM tasks WHERE title = :title");
+query.bindValue(":title", title);
+if (!query.exec()) return false;</pre>
+          <p>写入也要检查 <code>exec()</code> 的结果。查询列表时显式指定 <code>ORDER BY id ASC</code> 才能按递增编号读取，数据库默认返回的顺序没有保证。</p>
+        </details>
+        <details class="s3-ref">
+          <summary>如何验证重启和故障场景？</summary>
+          <p>先添加两端保留空格的 <code class="qt-quoted">  图书 'A'  </code>，再添加“还书”。关闭并重新打开同一数据目录下的应用，核对两个标题和先后顺序。测试还会模拟写入失败，确认旧数据仍在，界面不会把失败的操作显示成成功。</p>
+        </details>
+      </article>
+      <article id="s8-lesson" class="qt-lesson" data-step="8" hidden>
+        <header class="s2-heading">
+          <h3 id="s8-title" tabindex="-1">S8 · 配置、日志与异常处理</h3>
+          <button id="s8-back" class="secondary-button" type="button">返回 S7</button>
+        </header>
+        <p>让窗口记住“紧凑模式”。任务保存失败时给用户重试机会，向日志追加时间和错误代码，保护任务内容。</p>
+        <details class="s3-ref">
+          <summary>设置和错误日志各保存什么？</summary>
+          <p><code>QSettings</code> 把界面偏好写入 <code>settings.ini</code>。读写使用同一个键 <code>view/compact</code>。首次运行时键还不存在，先用默认值 <code>false</code>。</p>
+          <pre>bool enabled = settings.value(key, false).toBool();
+settings.setValue(key, enabled);</pre>
+          <p>配置只需要最新值。<code>events.log</code> 则要保留多次错误，写文件时应追加。每条记录包含 UTC 时间和 <code>SAVE_FAILED</code>，不要写入用户标题或原始数据库错误。</p>
+        </details>
+        <details class="s3-ref">
+          <summary>怎样检查设置恢复和日志隐私？</summary>
+          <p>首次启动时用普通间距。勾选“紧凑模式”，关闭再打开，列表仍应紧凑。取消勾选后再重启，间距应恢复。测试会连续模拟两次保存失败，检查两条日志都保留且不包含标题。</p>
+        </details>
+      </article>
+      <template id="qt-practice">
+        <details class="s3-ref">
+          <summary>准备开发环境与运行源码</summary>
+          <p>验收和本地构建需要 CMake、C++17 编译器与 Qt 6.2 或更高版本的 Qt 6 Widgets。Windows 请使用与 UCRT64 编译器匹配的 Qt。Ubuntu 22.04 / 24.04 可安装 <code>libgl-dev libgl1-mesa-dev qt6-base-dev</code>。</p>
+          <p data-sql>本课还需要 Qt 6 SQL 模块和 QSQLITE 驱动。Ubuntu 可安装 <code>libqt6sql6-sqlite</code>。CTest 使用临时数据库模拟故障，不会改动个人任务。</p>
+          <p>下载的是源码工程。解压到新目录，在含 <code>CMakeLists.txt</code> 的根目录用单配置生成器构建。</p>
+          <p>Windows 在原生 UCRT64 环境中给首行追加 <code>-G Ninja</code>。Ubuntu 可以使用默认生成器。</p>
+          <pre>cmake -S . -B build -DCMAKE_CXX_COMPILER=g++
+cmake --build build --target todo_desktop</pre>
+          <p>在有图形桌面的终端中启动。Windows 运行 <code>.\build\todo_desktop.exe</code>，Ubuntu 运行 <code>./build/todo_desktop</code>。</p>
+        </details>
+        <div data-part="feedback" class="qt-feedback" tabindex="-1" hidden></div>
+        <details data-part="output" hidden>
+          <summary>查看构建与验收日志</summary>
+          <pre data-part="log" class="qt-log" tabindex="0"></pre>
+        </details>
+        <figure data-part="window" class="qt-window" hidden>
+          <figcaption>验收时的 Qt 窗口截图<span data-sql> · 图中为测试数据，新数据库初始为空。</span></figcaption>
+          <img data-part="preview" alt="本课运行时的 Qt 窗口">
+          <p data-part="preview-note" hidden>截图读取失败，请重新检查当前版本。</p>
+        </figure>
+        <fieldset data-part="work" disabled hidden>
+          <legend>补全 <code data-part="filename"></code></legend>
+          <p>在下方三个位置各补一行。可以手写或点击“候选”对比，工作台只编译本课列出的写法。</p>
+          <div data-part="files" class="s2-editor qt-files"></div>
+          <details class="s3-ref">
+            <summary>查看完整文件及当前填写内容</summary>
+            <pre data-part="source" class="qt-source" tabindex="0"></pre>
+          </details>
+        </fieldset>
+        <footer class="software-footer qt-footer" data-part="footer" hidden>
+          <span data-part="status" role="status"></span>
+          <button data-part="reload" type="button" class="secondary-button" hidden>重新读取</button>
+          <a data-part="export" hidden>下载源码 ZIP</a>
+          <button data-part="save" type="button" class="secondary-button" disabled>保存草稿</button>
+          <button data-part="check" type="button" class="primary-button" disabled>构建并验收</button>
+        </footer>
+      </template>
     </div>
     <footer class="software-footer" id="s1-footer">
       <span id="software-status" role="status"></span>

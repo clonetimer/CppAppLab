@@ -2957,15 +2957,16 @@
   }
 
   function showSoftwareLesson(number) {
-    ["software-lesson", "s2-lesson", "s3-lesson", "s4-lesson"].forEach((id, index) => {
-      const prefix = "s" + (index + 1);
-      const current = index + 1 === number;
-      $(id).hidden = $(prefix + "-footer").hidden = !current;
-      if (current) $(prefix + "-item").setAttribute("aria-current", "step");
-      else $(prefix + "-item").removeAttribute("aria-current");
-    });
-    if (number === 1) $("s3-route").disabled = true;
-    if (number < 3) $("s4-route").disabled = true;
+    for (const item of $("software-route").querySelectorAll("li[id]")) {
+      const prefix = item.id.split("-")[0];
+      const step = Number(prefix.slice(1));
+      const current = step === number;
+      const lesson = $(step === 1 ? "software-lesson" : prefix + "-lesson");
+      lesson.hidden = $(prefix + "-footer").hidden = !current;
+      if (current) item.setAttribute("aria-current", "step");
+      else item.removeAttribute("aria-current");
+      if (step > number && step > 2) $(prefix + "-route").disabled = true;
+    }
     if (window.matchMedia("(max-width: 760px)").matches) $("software-path").open = false;
   }
 
@@ -3058,7 +3059,6 @@
   // The C++ skeleton stays read-only. Every candidate is supplied by the same
   // local verifier as the source file that will be built and exported.
   function prepareServiceEditor(data) {
-    const files = $("s4-files");
     const tasks = {
       guard: ["校验标题", "在保存前复用 S2 的校验。想一想只含空格的字符串是否为空。"],
       dispatch: ["调用存储", "把标题原样交给构造时传入的对象，只调用一次 save。"],
@@ -3066,76 +3066,116 @@
       append: ["保留新增顺序", "连续新增 A、B 后，列表中的第一条仍应是 A。"]
     };
     $("s4-header").textContent = data?.header || "";
+    prepareCodeEditor(4, data, tasks);
+  }
+
+  function prepareCodeEditor(number, data, tasks) {
+    const prefix = "s" + number + "-";
+    const files = $(prefix + "files");
     files.replaceChildren();
     if (!data) return;
+    const lines = data.template.split("\n");
+    const slots = new Map();
+    for (const [line, text] of lines.entries()) {
+      const key = text.trim().match(/^__(\w+)__$/)?.[1];
+      if (key && Object.hasOwn(tasks, key)) slots.set(line, key);
+    }
+    // Keep neighboring blanks in a single excerpt and preserve source order.
+    const ranges = [];
+    for (const line of slots.keys()) {
+      const start = Math.max(0, line - 2);
+      const end = Math.min(lines.length, line + 3);
+      const previous = ranges.at(-1);
+      if (previous && previous.end >= start) previous.end = end;
+      else ranges.push({ start, end });
+    }
+    if (number === 4) ranges.splice(0, ranges.length, { start: 0, end: lines.length });
     let index = 0;
-    for (const chunk of data.template.split(/^ +__(\w+)__\n/gm)) {
-      if (!Object.hasOwn(tasks, chunk)) {
-        if (chunk) {
+    for (const { start, end } of ranges) {
+      if (number !== 4) {
+        const label = document.createElement("div");
+        label.className = "qt-lines";
+        label.textContent = "第 " + (start + 1) + "–" + end + " 行";
+        files.append(label);
+      }
+      const indent = number === 4 ? 0 : Math.min(...lines.slice(start, end)
+        .filter(text => text.trim()).map(text => text.search(/\S/)));
+      for (let line = start; line < end;) {
+        const key = slots.get(line);
+        if (!key) {
+          const above = line++;
+          while (line < end && !slots.has(line)) line++;
           const code = document.createElement("pre");
-          code.textContent = chunk;
+          code.textContent = lines.slice(above, line).map(text => text.slice(indent)).join("\n");
           files.append(code);
+          continue;
         }
-        continue;
+        files.append(codeSlot(number, key, ++index, tasks[key], data.options[key]));
+        line++;
       }
-      const [title, hint] = tasks[chunk];
-      const slot = document.createElement("div");
-      slot.className = "s4-slot";
-      const input = document.createElement("input");
-      input.name = chunk;
-      input.autocomplete = "off";
-      input.spellcheck = false;
-      input.maxLength = 320;
-      input.placeholder = ++index + " · " + title;
-      input.setAttribute("autocapitalize", "off");
-      input.setAttribute("aria-label", input.placeholder);
-      const toggle = document.createElement("button");
-      toggle.type = "button";
-      toggle.textContent = "候选";
-      toggle.setAttribute("aria-label", "对比写法 · " + title);
-      const panel = document.createElement("div");
-      panel.className = "s2-options";
-      panel.id = "s4-options-" + chunk;
-      const prompt = document.createElement("span");
-      prompt.id = "s4-hint-" + chunk;
-      prompt.textContent = hint;
-      panel.append(prompt);
-      input.setAttribute("aria-describedby", prompt.id);
-      toggle.setAttribute("aria-controls", panel.id);
-      function expand(visible) {
-        panel.hidden = !visible;
-        toggle.setAttribute("aria-expanded", String(visible));
-      }
-      expand(false);
-      toggle.addEventListener("click", () => expand(panel.hidden));
-      const options = data.options[chunk].slice();
-      if (index === 1 || index === 4) options.reverse();
-      for (const line of options) {
-        const option = document.createElement("button");
-        option.type = "button";
-        option.textContent = line;
-        option.addEventListener("click", () => {
-          input.value = line;
-          input.dispatchEvent(new Event("input", { bubbles: true }));
-          expand(false);
-          input.focus();
-        });
-        panel.append(option);
-      }
-      slot.append(input, toggle, panel);
-      files.append(slot);
     }
   }
 
-  function serviceFeedback(items, inputs) {
-    const feedback = $("s4-feedback");
+  function codeSlot(number, key, index, [title, hint], candidates) {
+    const prefix = "s" + number + "-";
+    const slot = document.createElement("div");
+    slot.className = "s4-slot";
+    const input = document.createElement("input");
+    input.name = key;
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.maxLength = 320;
+    input.placeholder = index + " · " + title;
+    input.setAttribute("autocapitalize", "off");
+    input.setAttribute("aria-label", input.placeholder);
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.textContent = "候选";
+    toggle.setAttribute("aria-label", "对比写法 · " + title);
+    const panel = document.createElement("div");
+    panel.className = "s2-options";
+    panel.id = prefix + "options-" + key;
+    const prompt = document.createElement("span");
+    prompt.id = prefix + "hint-" + key;
+    prompt.textContent = hint;
+    panel.append(prompt);
+    input.setAttribute("aria-describedby", prompt.id);
+    toggle.setAttribute("aria-controls", panel.id);
+    function expand(visible) {
+      panel.hidden = !visible;
+      toggle.setAttribute("aria-expanded", String(visible));
+    }
+    expand(false);
+    toggle.addEventListener("click", () => expand(panel.hidden));
+    const options = candidates.slice();
+    if ((number + index) % 3 === 2) options.reverse();
+    for (const line of options) {
+      const option = document.createElement("button");
+      option.type = "button";
+      option.textContent = line;
+      option.addEventListener("click", () => {
+        input.value = line;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        expand(false);
+        input.focus();
+      });
+      panel.append(option);
+    }
+    slot.append(input, toggle, panel);
+    return slot;
+  }
+
+  function buildFeedback(number, items, inputs) {
+    const prefix = "s" + number + "-";
+    const feedback = $(prefix + "feedback");
     feedback.replaceChildren();
     const log = items.map(item => item.log).filter(Boolean).join("\n\n");
-    $("s4-log").textContent = log;
-    $("s4-output").open = false;
+    $(prefix + "log").textContent = log;
+    $(prefix + "output").open = false;
     for (const item of items) {
       const field = log.match(/\[FAIL\] (\w+):/)?.[1];
-      const target = inputs.find(input => input.name === field || item.message.includes(input.name));
+      const target = !item.ok && (inputs.find(input => input.name === field) ||
+        inputs.find(input => item.message.includes(input.name)));
       const row = document.createElement(target ? "button" : "p");
       row.className = item.ok ? "software-ok" : "software-revise";
       row.textContent = (item.ok ? "✓ " : "待改 · ") + item.message;
@@ -3163,7 +3203,73 @@
     }
   }
 
-  // S3 and S4 have separate revisions but share loading, conflict handling and
+  // Clone the common Qt exercise controls before binding the next-lesson
+  // buttons, so S4 and all later steps can use the same navigation code.
+  function prepareQtLessons() {
+    const steps = [];
+    for (const lesson of document.querySelectorAll(".qt-lesson")) {
+      const number = Number(lesson.dataset.step);
+      steps.push(number);
+      const prefix = "s" + number + "-";
+      const controls = $("qt-practice").content.cloneNode(true);
+      for (const node of controls.querySelectorAll("[data-part]")) node.id = prefix + node.dataset.part;
+      for (const node of controls.querySelectorAll("[data-sql]")) node.hidden = number < 7;
+      $("software-dialog").append(controls.querySelector("footer"));
+      lesson.append(controls);
+      $(prefix + "export").download = "CppAppLab-S" + number + ".zip";
+      const image = $(prefix + "preview");
+      image.addEventListener("error", () => {
+        if (!image.hasAttribute("src")) return;
+        image.hidden = true;
+        $(prefix + "preview-note").hidden = false;
+      });
+      const next = document.createElement("button");
+      next.type = "button";
+      next.id = prefix + "open";
+      next.className = "primary-button";
+      next.textContent = "进入 S" + number + " →";
+      next.hidden = true;
+      $("s" + (number - 1) + "-footer").append(next);
+    }
+    return steps;
+  }
+
+  function qtExercise(number) {
+    const prefix = "s" + number + "-";
+    const image = $(prefix + "preview");
+    const source = $(prefix + "source");
+    const screenshot = $(prefix + "window");
+    return {
+      messages: {
+        NEW: "补全三个位置，运行 Qt 验收",
+        REVISE: "查看反馈与日志，修改后再试",
+        PASS: "S" + number + " 已通过，可下载源码"
+      },
+      archive: "/project.zip",
+      checking: "正在构建并验收 Qt 窗口，请稍候…",
+      prepare(data) {
+        $(prefix + "filename").textContent = data?.filename || "";
+        prepareCodeEditor(number, data, data?.tips);
+      },
+      reflect(data, choices, passed) {
+        source.textContent = data?.template.replace(/__(\w+)__/g, (match, key) => choices[key] || match) || "";
+        screenshot.hidden = !passed;
+        if (!passed) {
+          image.removeAttribute("src");
+          return;
+        }
+        const url = "/api/v1/software-track/s" + number + "/preview.png?revision=" + encodeURIComponent(data.revision);
+        if (image.getAttribute("src") !== url) {
+          image.hidden = false;
+          $(prefix + "preview-note").hidden = true;
+          image.src = url;
+        }
+      },
+      feedback: (items, inputs) => buildFeedback(number, items, inputs)
+    };
+  }
+
+  // Lessons have separate revisions but share loading, conflict handling and
   // navigation. Backtracking always reloads the previous lesson's snapshot.
   function bindSoftwareExercise(number, config, navigate) {
     const prefix = "s" + number;
@@ -3209,6 +3315,7 @@
       feedback.hidden = busy || dirty || !!error || !record?.feedback.length;
       if (part("output")) part("output").hidden = feedback.hidden || !part("log").textContent;
       if (record && !busy) config.preview?.(answers());
+      config.reflect?.(record, answers(), current === "PASS");
     }
 
     async function request(action) {
@@ -3287,13 +3394,15 @@
   }
 
   function bindSoftwareDesign(reloadS1, openProject) {
+    const qtSteps = prepareQtLessons();
+    const exercises = new Map();
     function navigate(destination) {
-      if (destination === 3) return design.load();
+      if (exercises.has(destination)) return exercises.get(destination).load();
       showSoftwareLesson(1);
       if (destination === 1) reloadS1();
       else openProject();
     }
-    const design = bindSoftwareExercise(3, {
+    exercises.set(3, bindSoftwareExercise(3, {
       messages: {
         NEW: "先为三个模块选择依赖或实现对象",
         REVISE: "点击反馈可定位到对应选项",
@@ -3307,8 +3416,8 @@
       },
       preview: previewDesign,
       feedback: designFeedback
-    }, navigate);
-    const service = bindSoftwareExercise(4, {
+    }, navigate));
+    exercises.set(4, bindSoftwareExercise(4, {
       messages: {
         NEW: "补全服务和内存存储的四行代码",
         REVISE: "查看反馈，修改后再测试",
@@ -3317,11 +3426,13 @@
       archive: "/project.zip",
       checking: "正在构建并运行测试，请稍候…",
       prepare: prepareServiceEditor,
-      feedback: serviceFeedback
-    }, navigate);
+      feedback: (items, inputs) => buildFeedback(4, items, inputs)
+    }, navigate));
+    for (const step of qtSteps) exercises.set(step, bindSoftwareExercise(step, qtExercise(step), navigate));
+    const lessons = [...exercises.values()];
     return {
-      retain() { return design.retain() || service.retain(); },
-      unsaved() { return design.unsaved() || service.unsaved(); }
+      retain() { return lessons.some(lesson => lesson.retain()); },
+      unsaved() { return lessons.some(lesson => lesson.unsaved()); }
     };
   }
 

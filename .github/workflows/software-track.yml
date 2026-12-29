@@ -36,6 +36,7 @@ jobs:
         run: |
           python tests/test_course_materials.py
           python -m unittest discover -s web/server/tests -p "test_software_track.py" -v
+      - run: python -m unittest discover -s web/server/tests -p "test_qt*.py" -v
       - name: Prepare native UCRT64 compiler
         if: runner.os == 'Windows'
         uses: msys2/setup-msys2@v2
@@ -61,7 +62,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=20 -o Acquire::http::Timeout=20 update
-          sudo apt-get -o Acquire::Retries=3 install -y fonts-noto-cjk qt6-base-dev libqt6sql6-sqlite xvfb xauth
+          sudo apt-get -o Acquire::Retries=3 install -y fonts-noto-cjk libgl-dev libgl1-mesa-dev qt6-base-dev libqt6sql6-sqlite xvfb xauth
           fc-match :lang=zh-cn
       - name: Compile native Qt and SQLite probe
         run: |
@@ -77,11 +78,11 @@ jobs:
         run: python tests/test_qt_desktop_native.py
       - run: python -m pip install playwright==1.56.0
       - run: python -m playwright install chromium
-      - name: Exercise S1 through S4 from W1 and rebuild the exported projects
+      - name: Exercise S1 through S8 from W1 and rebuild the exported projects
         run: python tests/test_software_track_browser.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: S1-S4-browser-${{ matrix.os }}
+          name: S1-S8-browser-${{ matrix.os }}
           path: build/screenshots/*.png
           if-no-files-found: warn

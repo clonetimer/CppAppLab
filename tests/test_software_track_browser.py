@@ -252,6 +252,110 @@ def exercise_s2(page, base, images, document):
     return href, design_link, service_link
 
 
+def exercise_desktop(page, base, images, document):
+    """Walk from the completed CLI project into each desktop lesson and back."""
+    from playwright.sync_api import expect
+    import qt_build
+
+    links = []
+    for n in range(2, 5):
+        page.locator(f"#s{n}-open").click()
+        expect(page.locator(f"#s{n}-lesson")).to_have_attribute("data-status", "PASS")
+    for n in range(5, 9):
+        tag = f"s{n}"
+        lesson = page.locator(f"#{tag}-lesson")
+        preview = page.locator(f"#{tag}-preview")
+        export = page.locator(f"#{tag}-export")
+        options = qt_build.OPTIONS[n]
+        answers = qt_build.correct(options)
+        api = base + "/api/v1/software-track/" + tag
+
+        def status(value):
+            expect(lesson).to_have_attribute("data-status", value, timeout=15000)
+
+        def field(key):
+            return lesson.locator(f'input[name="{key}"]')
+
+        def check(expected):
+            with page.expect_response(lambda r: r.url == api + "/check", timeout=340000) as response:
+                page.locator(f"#{tag}-check").click()
+            data = response.value.json()
+            assert data.get("status") == expected, (n, str(data.get("feedback") or data)[-4500:])
+            status(expected)
+            return data["feedback"][0]
+
+        page.locator(f"#{tag}-open").click()
+        status("NEW")
+        expect(lesson.locator("input")).to_have_count(3)
+        assert page.request.get(api + "/preview.png").status == 409
+        if n < 8:
+            expect(page.locator(f"#s{n+1}-open")).to_be_hidden()
+        for key, line in answers.items():
+            field(key).fill(line)
+        page.locator(f"#{tag}-save").click()
+        status("DRAFT")
+        page.locator(f"#{tag}-back").click()
+        expect(page.locator(f"#s{n-1}-lesson")).to_have_attribute("data-status", "PASS")
+        page.locator(f"#{tag}-open").click()
+        status("DRAFT")
+        for key, line in answers.items():
+            expect(field(key)).to_have_value(line)
+        if n == 6:
+            field("commit").fill(options["commit"][1])
+            failed = check("REVISE")
+            assert "[FAIL] commit:" in failed["log"], failed
+            expect(preview).to_be_hidden()
+            expect(export).to_be_hidden()
+            page.locator("#s6-feedback button").click()
+            expect(field("commit")).to_be_focused()
+            field("commit").fill(answers["commit"])
+        checked = check("PASS")
+        assert f"desktop.{tag}" in checked["log"], checked
+        expect(preview).to_be_visible()
+        page.wait_for_function("id => document.getElementById(id).naturalWidth >= 380", arg=tag + "-preview")
+        preview.scroll_into_view_if_needed()
+        page.screenshot(path=images / f"S{n}-window.png")
+        url = base + preview.get_attribute("src")
+        assert page.request.get(url).body().startswith(qt_build.PNG)
+        links.extend([url, base + export.get_attribute("href")])
+        with page.expect_download() as result:
+            export.click()
+        with tempfile.TemporaryDirectory(prefix=f"S{n} export ") as tmp:
+            with zipfile.ZipFile(result.value.path()) as archive:
+                names = archive.namelist()
+                assert len(names) == len(set(names)) and archive.testzip() is None
+                assert archive.read("todo/requirements.md").decode() == document
+                assert "todo/docs/design.md" in names
+                assert not any(name.endswith((".sqlite", ".ini", ".log", ".png")) for name in names)
+                for path, content in qt_build.sources(n, answers).items():
+                    assert archive.read("todo/" + path).decode() == content
+                archive.extractall(tmp)
+            project = Path(tmp) / "todo"
+            subprocess.run(["git", "fsck", "--full"], cwd=project, check=True, timeout=20)
+            assert subprocess.check_output(["git", "rev-list", "--count", "--all"], cwd=project, timeout=20).strip() == b"4"
+            if n == 8:
+                subprocess.run(["cmake", "-S", ".", "-B", "build", "-DBUILD_TESTING=ON",
+                                "-DCMAKE_CXX_COMPILER=g++"], cwd=project, check=True, timeout=100)
+                subprocess.run(["cmake", "--build", "build", "--parallel", "2"], cwd=project, check=True, timeout=210)
+                build = project / "build"
+                assert (build / ("todo_desktop.exe" if os.name == "nt" else "todo_desktop")).is_file()
+                ctest = subprocess.check_output(["ctest", "--output-on-failure"], cwd=build, timeout=65, text=True)
+                print(ctest)
+                assert all(name in ctest for name in ("service.contracts", "cli.add", "desktop.s8"))
+                assert (build / "preview.png").read_bytes().startswith(qt_build.PNG)
+        page.set_viewport_size({"width": 375, "height": 740})
+        preview.scroll_into_view_if_needed()
+        assert lesson.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        page.screenshot(path=images / f"S{n}-mobile.png")
+        page.set_viewport_size({"width": 1366, "height": 768})
+        print(f"[PASS] S{n} draft, native Qt screenshot, CTest and exported project", flush=True)
+    if not page.locator("#software-path").evaluate("el => el.open"):
+        page.locator("#software-path summary").click()
+    page.locator("#s1-route").click()
+    expect(page.locator("#software-lesson")).to_be_visible()
+    return links
+
+
 def exercise(page, base, images):
     from playwright.sync_api import expect
     route = base + "/api/v1/software-track"
@@ -268,6 +372,8 @@ def exercise(page, base, images):
     assert page.request.get(route + "/s2").status == 409
     assert page.request.get(route + "/s3").status == 409
     assert page.request.get(route + "/s4").status == 409
+    for n in range(5, 9):
+        assert page.request.get(route + f"/s{n}").status == 409
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     # Exercise the offline editor fallback on each platform.
@@ -338,6 +444,7 @@ def exercise(page, base, images):
     assert page.request.get(project_link).status == 200
     assert page.request.get(design_link).status == 200
     assert page.request.get(service_link).status == 200
+    desktop_links = exercise_desktop(page, base, images, document)
     page.set_viewport_size({"width": 375, "height": 740})
     page.locator("#software-close").click()
     page.locator("#software-open").click()
@@ -352,6 +459,8 @@ def exercise(page, base, images):
     assert page.request.get(project_link).status == 409
     assert page.request.get(design_link).status == 409
     assert page.request.get(service_link).status == 409
+    for link in desktop_links:
+        assert page.request.get(link).status == 409
     expect(page.locator("#s2-open")).to_be_hidden()
     assert page.request.get(tasks).json() == before
     assert not errors, errors

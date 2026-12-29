@@ -2,12 +2,18 @@
 
 ## 软件开发教学体系 R1
 
-在本分支的浏览器工作台打开「软件开发」，从 S1 个人任务管理软件开始。将用户诉求写成可以复现的验收场景，保存草稿，按检查反馈修改，最后导出需求规格。通过后进入 S2，补全 C++ 多文件工程，在新目录中构建并验证 Git 提交历史，下载可重建的项目。进入 S3 后，连接 UML 类图，推演正常新增、标题无效和存储失败三条路径，下载接口声明与设计说明。S4 将设计落实为可替换存储的服务，用 CTest 验证正常写入、拒绝空白输入和存储故障。S 系列与 W1–W9 分开记录，不改变原有课程解锁条件。S5–S14 按顺序开发，尚未开放。
+打开本分支浏览器工作台中的「软件开发」，从一句用户需求出发，逐步做出能在本机保存任务的 Qt 桌面软件。S1–S8 依次解锁，S9–S14 尚未开放。软件开发练习单独保存，不改变 W1–W9 的进度和解锁条件。
+
+S1–S4 完成需求分析、Git 工程、接口设计和业务测试。S5–S8 接入 Qt 窗口、新增交互、SQLite、设置和日志。通过检查后可查看真实 Qt 窗口截图，下载含 C++ 源码、测试、需求、设计和原始 Git 历史的 ZIP。要在本机操作窗口，请按对应课程步骤构建并运行 `todo_desktop`。
 
 - [学员路线和 S1 教程](course/software/ROADMAP.md)
 - [S2 工程创建、CMake 与 Git](course/software/S2.md)
 - [S3 UML、模块划分与接口设计](course/software/S3.md)
 - [S4 常用设计模式与解耦](course/software/S4.md)
+- [S5 Qt 基础与窗口开发](course/software/S5.md)
+- [S6 信号槽、事件与界面交互](course/software/S6.md)
+- [S7 SQLite 与数据管理](course/software/S7.md)
+- [S8 配置、日志与异常处理](course/software/S8.md)
 - [开发计划与双平台验收要求](docs/SOFTWARE_DEVELOPMENT_R1.md)
 
 **CppAppLab** is a hands-on C++ learning and engineering-practice platform. It takes a learner from the first C++ program to maintainable systems software, concurrent programs, TCP services, and an HTTP/1.1 server.
@@ -40,6 +46,8 @@ The authoritative catalog contains **25 formal tasks across W1-W9**. The frozen 
 The [Windows x64 RC.5](https://github.com/clonetimer/CppAppLab/releases/tag/v0.1.0-rc.5) and [Ubuntu x86_64 RC.4](https://github.com/clonetimer/CppAppLab/releases/tag/v0.1.0-rc.4) packages predate S1. Both support W1–W9. Windows RC.5 downloads private tools on first use.
 
 For the R1 source preview, build the engine in `build` on Ubuntu or with native MinGW-w64 UCRT64 on Windows. From the checkout, run `python3 web/server/cppapplab_web.py --open-browser` on Ubuntu or `python web/server/cppapplab_web.py --open-browser` on Windows. Keep the compiler runtime on PATH. S1 uses only the local workbench and Python standard library. S2 uses CMake 3.18+, GCC, Git 2.28+ and the native build backend (Ninja on Windows, Make on Ubuntu). S3 adds no tools. S4 uses CTest from the same CMake installation and has no GoogleTest dependency.
+
+S5–S8 require Qt 6.2+ development tools. Run the workbench from the same compiler environment as the [Qt build](course/software/S5.md). On Windows use an MSYS2 UCRT64 toolchain with Qt 6 Base. On Ubuntu install `libgl-dev libgl1-mesa-dev qt6-base-dev`. S7 and S8 also need the Qt SQLite driver (`libqt6sql6-sqlite` on Ubuntu). The workbench checks widgets offscreen. Launching the exported program interactively needs a graphical session.
 
 ## Development
 

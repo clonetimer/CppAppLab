@@ -306,7 +306,9 @@
     const payload = type.includes("application/json") ? await response.json() : await response.text();
     if (!response.ok) {
       const message = payload && payload.error ? payload.error : "Request failed (" + response.status + ")";
-      throw new Error(message);
+      const error = new Error(message);
+      error.status = response.status;
+      throw error;
     }
     return payload;
   }
@@ -3240,6 +3242,7 @@
     const source = $(prefix + "source");
     const screenshot = $(prefix + "window");
     return {
+      resumeSaved: true,
       messages: {
         NEW: "补全三个位置，运行 Qt 验收",
         REVISE: "查看反馈与日志，修改后再试",
@@ -3318,9 +3321,10 @@
       config.reflect?.(record, answers(), current === "PASS");
     }
 
-    async function request(action) {
+    async function request(action, resuming = false) {
       if (busy || (action && !record)) return;
       if (!action && dirty && !window.confirm("重新读取将替换未保存的改动，继续吗？")) return;
+      let prerequisiteChanged = false;
       error = "";
       busy = true;
       render();
@@ -3337,10 +3341,15 @@
         record = data;
         dirty = false;
       } catch (exc) {
+        prerequisiteChanged = resuming && exc.status === 409;
         error = exc.message + (dirty ? " 本页保留了当前改动。" : "");
       } finally {
         busy = false;
         render();
+      }
+      if (prerequisiteChanged) {
+        navigate(1);
+        toast(error);
       }
       if (action === "check" && $("software-dialog").open && !feedback.hidden) {
         feedback.focus({ preventScroll: true });
@@ -3348,13 +3357,13 @@
       }
     }
 
-    function load() {
+    function load(resuming = false) {
       showSoftwareLesson(number);
       lesson.scrollTop = 0;
       part("title").focus({ preventScroll: true });
       record = null;
       config.prepare(null);
-      request("");
+      request("", resuming);
     }
     function open() {
       if ($("s" + (number - 1) + "-lesson").hidden || part("open").hidden) return;
@@ -3385,8 +3394,13 @@
     return {
       load,
       retain() {
-        if (!busy && !dirty) return false;
-        if (record) config.preview?.(answers());
+        if (busy || dirty) {
+          if (record) config.preview?.(answers());
+          return true;
+        }
+        // Only the active lesson in this page can resume. A fresh page starts at S1.
+        if (!config.resumeSaved || lesson.hidden || !record || record.status === "NEW") return false;
+        load(true);
         return true;
       },
       unsaved() { return dirty; }

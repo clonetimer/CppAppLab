@@ -18,6 +18,7 @@ import s4_build
 
 OPTIONS = {**qt_window.OPTIONS, **qt_storage.OPTIONS}
 TIPS = {**qt_window.TIPS, **qt_storage.TIPS}
+TOKEN = s2_build._TOKEN
 PNG = b"\x89PNG\r\n\x1a\n"
 MAX_PNG = 512 * 1024
 
@@ -41,8 +42,8 @@ def render(stage: int, answers: dict) -> str:
     for key, options in OPTIONS[stage].items():
         value = answers[key]
         if isinstance(value, str) and len(value) <= 320 and "\n" not in value and "\r" not in value:
-            tokens = s2_build._TOKEN.findall(value)
-            selected = next((line for line in options if s2_build._TOKEN.findall(line) == tokens), None)
+            tokens = TOKEN.findall(value)
+            selected = next((line for line in options if TOKEN.findall(line) == tokens), None)
             if selected:
                 code = code.replace(f"__{key}__", selected)
                 continue

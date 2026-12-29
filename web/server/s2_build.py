@@ -53,7 +53,7 @@ _SLOTS = {
     "src/task.cpp": "logic", "src/main.cpp": "main",
 }
 # Only canonical choices are rendered. Whitespace between tokens is immaterial.
-_TOKEN = re.compile(r'"[^"]*"|src/\w+\.cpp|\w+|::|!=|[^ \t]')
+_TOKEN = re.compile(r'"[^"]*"|src/\w+\.cpp|\w+|::|!=|==|->|[^ \t]')
 _LIMIT = 4096
 _CASES = (
     ("普通标题", ["Buy milk"], 0, "Added: Buy milk\n", ""),

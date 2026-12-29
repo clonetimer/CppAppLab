@@ -294,6 +294,14 @@ def exercise_desktop(page, base, images, document):
             field(key).fill(line)
         page.locator(f"#{tag}-save").click()
         status("DRAFT")
+        page.locator("#software-close").click()
+        with page.expect_response(lambda r: r.url == api and r.request.method == "GET") as restored:
+            page.locator("#software-open").click()
+        assert restored.value.ok
+        expect(lesson).to_be_visible()
+        status("DRAFT")
+        for key, line in answers.items():
+            expect(field(key)).to_have_value(line)
         page.locator(f"#{tag}-back").click()
         expect(page.locator(f"#s{n-1}-lesson")).to_have_attribute("data-status", "PASS")
         page.locator(f"#{tag}-open").click()
@@ -311,6 +319,12 @@ def exercise_desktop(page, base, images, document):
             field("commit").fill(answers["commit"])
         checked = check("PASS")
         assert f"desktop.{tag}" in checked["log"], checked
+        if n == 8:
+            page.locator("#software-close").click()
+            with page.expect_response(lambda r: r.url == api and r.request.method == "GET") as restored:
+                page.locator("#software-open").click()
+            assert restored.value.ok
+            status("PASS")
         expect(preview).to_be_visible()
         page.wait_for_function("id => document.getElementById(id).naturalWidth >= 380", arg=tag + "-preview")
         preview.scroll_into_view_if_needed()
@@ -343,6 +357,18 @@ def exercise_desktop(page, base, images, document):
                 print(ctest)
                 assert all(name in ctest for name in ("service.contracts", "cli.add", "desktop.s8"))
                 assert (build / "preview.png").read_bytes().startswith(qt_build.PNG)
+                # Repeat the exported widget, database and restart checks on the
+                # native window system. Keep the offscreen CTest as a separate run.
+                platform = "windows" if os.name == "nt" else "xcb"
+                runner = [str(build / "desktop_test.exe")] if os.name == "nt" else [
+                    "xvfb-run", "-a", str(build / "desktop_test")]
+                (build / "preview.png").unlink()
+                subprocess.run(runner, cwd=build, env=dict(os.environ, QT_QPA_PLATFORM=platform),
+                               check=True, timeout=60)
+                image = (build / "preview.png").read_bytes()
+                assert image.startswith(qt_build.PNG)
+                (images / f"S8-{platform}.png").write_bytes(image)
+                print(f"[PASS] S8 exported desktop widget and SQLite restart on {platform}", flush=True)
         page.set_viewport_size({"width": 375, "height": 740})
         preview.scroll_into_view_if_needed()
         assert lesson.evaluate("el => el.scrollWidth <= el.clientWidth + 1")

@@ -77,6 +77,10 @@ class DesktopBuildTests(unittest.TestCase):
 
     def test_incomplete_or_injected_answers_never_reach_the_toolchain(self):
         with patch.object(qt_build, "_toolchain") as setup, patch.object(qt_build.s2_build, "_run") as run:
+            for stage, key, operator in ((5, "populate", "->"), (6, "commit", "==")):
+                answers = good(stage)
+                answers[key] = answers[key].replace(operator, " ".join(operator))
+                self.assertFalse(qt_build.verify(stage, answers)["ok"])
             for stage, fields in FIELDS.items():
                 answers = good(stage)
                 invalid = [None, {}, [], dict(answers, extra="x")]
@@ -274,6 +278,20 @@ class DesktopProjectTests(unittest.TestCase):
         self.rejected(409, self.lessons[5].download, self.root, checked["revision"])
         self.download.return_value = b"invalid zip"
         self.rejected(409, self.lessons[5].download, self.root, checked["revision"])
+
+    def test_repeat_check_keeps_later_progress_but_refreshes_evidence_links(self):
+        self.parent["content_revision"] = "same-service"
+        old = {stage: self.submit(stage) for stage in FIELDS}
+        self.parent["revision"] = "new-service-log"
+        self.verify.return_value = dict(PASSED, log="rebuild in another directory")
+        self.submit(5)
+        for n, lesson in self.lessons.items():
+            current = lesson.load(self.root)
+            self.assertEqual(current["status"], "PASS")
+            self.assertEqual(current["content_revision"], old[n]["content_revision"])
+            self.assertNotEqual(current["revision"], old[n]["revision"])
+            self.rejected(409, lesson.download, self.root, old[n]["revision"])
+            self.assertTrue(lesson.download(self.root, current["revision"]))
 
     def test_changed_answers_material_and_parent_invalidate_old_evidence(self):
         views = {stage: self.submit(stage) for stage in FIELDS}

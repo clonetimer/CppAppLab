@@ -89,6 +89,17 @@ class ServiceTests(unittest.TestCase):
         with self.assertRaises(TrackError):
             s4_project.download(self.root, passed["revision"])
 
+    def test_identical_design_with_fresh_build_log_does_not_reset_credit(self):
+        self.design["content_revision"] = "same-design"
+        checked = self.submit()
+        self.design["revision"] = "new-log"
+        current = s4_project.load(self.root)
+        self.assertEqual(current["status"], "PASS")
+        self.assertEqual(checked["content_revision"], current["content_revision"])
+        self.assertNotEqual(checked["revision"], current["revision"])
+        self.design["content_revision"] = "new-design"
+        self.assertEqual(s4_project.load(self.root)["status"], "STALE")
+
     def test_no_duplicate_sources_and_checked_project_is_the_exported_one(self):
         checked = self.submit()
         result = s4_project.download(self.root, checked["revision"])

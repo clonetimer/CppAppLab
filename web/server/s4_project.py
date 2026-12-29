@@ -42,17 +42,24 @@ def _base(design: dict) -> dict:
             "include/task_design.hpp": s3_design.HEADER}
 
 
+def _key(design: dict, answers: dict) -> str:
+    # Rebuilding identical inputs changes the logs, but not the validated service.
+    return digest([design.get("content_revision", design["revision"]), _MATERIAL, answers])
+
+
 def _view(design: dict, record: dict) -> dict:
     answers, build = record["answers"], record["build"]
     feedback = []
     if build is None:
         status = "DRAFT" if any(answers.values()) else "NEW"
-    elif build["key"] != digest([design["revision"], _MATERIAL, answers]):
+    # Older S4 records used the full design revision. Accept only an exact match.
+    elif build["key"] not in (_key(design, answers), digest([design["revision"], _MATERIAL, answers])):
         status = "STALE"
     else:
         status = "PASS" if build["ok"] else "REVISE"
         feedback.append(dict(field="build", ok=build["ok"], message=build["message"], log=build["log"]))
-    return dict(revision=digest([design["revision"], _MATERIAL, record]), status=status, answers=answers,
+    return dict(revision=digest([design["revision"], _MATERIAL, record]), content_revision=_key(design, answers),
+                status=status, answers=answers,
                 header=s3_design.HEADER, template=s4_build.TEMPLATE, options=s4_build.OPTIONS, feedback=feedback)
 
 
@@ -92,7 +99,7 @@ def submit(workspace_root: Path, action: str, payload: dict) -> dict:
         result = s4_build.verify(answers, _base(design))
         with _LOCK:
             design, _ = snapshot()
-            build = dict(result, key=digest([design["revision"], _MATERIAL, answers]))
+            build = dict(result, key=_key(design, answers))
             record = dict(answers=answers, build=build)
             write_project(workspace_root / _STATE, "S4", record)
             return _view(design, record)

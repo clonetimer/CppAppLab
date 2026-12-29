@@ -25,7 +25,8 @@ class DesktopLesson:
         self.state = f".software-s{stage}.json"
         self.options = qt_build.OPTIONS[stage]
         self.lock = threading.Lock()
-        self.material = digest([self.options, qt_build.sources(stage, qt_build.correct(self.options))])
+        self.material = digest([self.options, qt_build.TOKEN.pattern,
+                                qt_build.sources(stage, qt_build.correct(self.options))])
 
     def _validate(self, answers):
         if not isinstance(answers, dict) or answers.keys() != self.options.keys():
@@ -44,10 +45,12 @@ class DesktopLesson:
         record = read_project(root / self.state, self.name, initial, self._validate, ("build",))
         if not isinstance(record["png"], str):
             raise TrackError(400, "预览记录损坏，原文件已保留。")
-        return previous["revision"], record
+        return previous, record
 
     def _key(self, parent, answers):
-        return digest([parent, self.material, answers])
+        # Screenshot bytes and compiler logs may change on an identical rebuild.
+        # Keep those in the download/optimistic-lock revision, not in lesson credit.
+        return digest([parent.get("content_revision", parent["revision"]), self.material, answers])
 
     def _view(self, parent, record):
         answers, report = record["answers"], record["build"]
@@ -59,7 +62,8 @@ class DesktopLesson:
             else:
                 status = "PASS" if report["ok"] and record["png"] else "REVISE"
                 feedback.append(dict(field="build", ok=report["ok"], message=report["message"], log=report["log"]))
-        return dict(revision=digest([parent, self.material, record]), answers=answers, status=status,
+        return dict(revision=digest([parent["revision"], self.material, record]),
+                    content_revision=self._key(parent, answers), answers=answers, status=status,
                     feedback=feedback, options=self.options, tips=qt_build.TIPS[self.stage],
                     template=qt_build.template(self.stage), filename=qt_build.filename(self.stage))
 
@@ -125,7 +129,7 @@ class DesktopLesson:
     def download(self, root: Path, revision: str) -> bytes:
         with self.lock:
             parent, record = self._checked(root, revision)
-            previous = self.prerequisite.download(root, parent)
+            previous = self.prerequisite.download(root, parent["revision"])
         # Only replace files owned by this exercise. Do not unpack, execute or
         # otherwise trust project text or paths from a downloaded ZIP.
         files = qt_build.sources(self.stage, record["answers"])

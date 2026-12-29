@@ -96,18 +96,26 @@ private:
     }
 $add_task
     void applyStyle() {
+        QString familyRule;
 #ifdef Q_OS_WIN
-        // An English Windows session can default to a Japanese fallback for Han text.
-        const auto installed = QFontDatabase::families();
-        for (const auto* name : {"Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC",
-                                 "Noto Sans SC", "DengXian", "SimSun"}) {
-            if (installed.contains(name, Qt::CaseInsensitive)) {
-                setFont(QFont(name));
-                break;
+        // The offscreen platform may not enumerate Windows font collections.
+        static const QString family = []() -> QString {
+            const auto fonts = qEnvironmentVariable("WINDIR") + "/Fonts/";
+            for (const auto* file : {"msyh.ttc", "simsun.ttc"}) {
+                const int id = QFontDatabase::addApplicationFont(fonts + file);
+                if (id < 0) continue;
+                const auto names = QFontDatabase::applicationFontFamilies(id);
+                if (!names.isEmpty()) return names.first();
             }
-        }
+            const auto installed = QFontDatabase::families();
+            for (const auto* name : {"Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "SimSun"}) {
+                if (installed.contains(name, Qt::CaseInsensitive)) return name;
+            }
+            return {};
+        }();
+        if (!family.isEmpty()) familyRule = QStringLiteral("QWidget { font-family: '%1'; }").arg(family);
 #endif
-        setStyleSheet(R"(
+        setStyleSheet(familyRule + R"(
             QWidget#taskWindow { background: #f4f7fc; }
             QLabel, QCheckBox { color: #52647d; font-size: 14px; }
             QLabel#title { color: #182e50; font-size: 26px; font-weight: bold; }

@@ -31,11 +31,12 @@ import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import knowledge_lab
 import modern_cpp
 import modern_projects
+import software_track
 import wsl_handoff
 import source_transfer
 
@@ -1683,9 +1684,12 @@ class CppAppLabRequestHandler(BaseHTTPRequestHandler):
         if not secrets.compare_digest(supplied, self.server.csrf_token):
             raise ApiError(403, "The session token is missing or invalid.")
 
-    def _send_bytes(self, status: int, content_type: str, body: bytes, head_only: bool = False) -> None:
+    def _send_bytes(self, status: int, content_type: str, body: bytes, head_only: bool = False,
+                    *, attachment: str | None = None) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
+        if attachment:
+            self.send_header("Content-Disposition", f'attachment; filename="{attachment}"')
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -1803,6 +1807,27 @@ class CppAppLabRequestHandler(BaseHTTPRequestHandler):
                     for topic in topics
                 ]
             self._send_json(200, {"topics": topics})
+            return
+        if parts in (["software-track"], ["software-track", "specification.md"]):
+            try:
+                snapshot = software_track.load(self.server.workspace_root)
+            except software_track.TrackError as exc:
+                raise ApiError(exc.status, str(exc)) from exc
+            if len(parts) == 1:
+                self._send_json(200, snapshot)
+                return
+            revision = parse_qs(urlsplit(self.path).query).get("revision")
+            if snapshot["status"] != "PASS" or revision != [str(snapshot["revision"])]:
+                raise ApiError(409, "请重新打开软件开发课程，确认当前版本已通过检查。")
+            # Render the exact checked snapshot, never unsaved input or a path from the client.
+            lines = ["# 个人任务管理软件 · 首版需求规格", "", "S1 · 单人离线使用"]
+            for field, title in (("requirement", "功能需求"), ("acceptance", "验收场景"),
+                                 ("boundary", "边界情况"), ("excluded", "首版不做的功能")):
+                lines.extend(["", "## " + title, ""])
+                # Indentation keeps learner text literal in Markdown (including HTML and links).
+                lines.extend("    " + line for line in snapshot["answers"][field].splitlines())
+            self._send_bytes(200, "text/markdown; charset=utf-8", ("\n".join(lines) + "\n").encode(),
+                             attachment="CppAppLab-S1-requirements.md")
             return
         if parts == ["modern-projects"]:
             projects = modern_projects.catalog()
@@ -2079,6 +2104,15 @@ class CppAppLabRequestHandler(BaseHTTPRequestHandler):
                     try:
                         result = wsl_handoff.handoff(parts[3], self.server.server_address[1], catalog)
                     except wsl_handoff.HandoffError as exc:
+                        raise ApiError(exc.status, str(exc)) from exc
+                    self._send_json(200, result)
+                    return
+                if len(parts) == 4 and parts[:3] == ["api", "v1", "software-track"]:
+                    if parts[3] not in {"save", "check"}:
+                        raise ApiError(404, "Unknown software course action.")
+                    try:
+                        result = software_track.submit(self.server.workspace_root, parts[3], self._read_json())
+                    except software_track.TrackError as exc:
                         raise ApiError(exc.status, str(exc)) from exc
                     self._send_json(200, result)
                     return

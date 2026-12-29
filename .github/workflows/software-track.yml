@@ -1,0 +1,64 @@
+name: Software development track
+on:
+  push:
+    branches: [feat/software-development-r1]
+  pull_request:
+    paths:
+      - 'course/software/**'
+      - 'web/**'
+      - 'tests/test_software_track_browser.py'
+      - '.github/workflows/software-track.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: software-track-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  s1:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check S1 and existing course materials
+        run: |
+          python tests/test_course_materials.py
+          python -m unittest discover -s web/server/tests -p "test_software_track.py" -v
+      - name: Prepare native UCRT64 compiler
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        id: ucrt
+        with:
+          msystem: UCRT64
+          update: true
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+      - name: Select native compiler
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.ucrt.outputs.msys2-location }}
+        run: |
+          $tools = Join-Path $env:MSYS2_LOCATION 'ucrt64\bin'
+          $tools | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          'CMAKE_GENERATOR=Ninja' | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - run: cmake -S . -B build -DCMAKE_CXX_COMPILER=g++ -DBUILD_TESTING=OFF -DCPPAPPLAB_FETCH_GTEST=OFF
+      - run: cmake --build build --target cppapplab --parallel 2
+      - run: python -m pip install playwright==1.56.0
+      - run: python -m playwright install chromium
+      - name: Exercise S1 with the native engine and check W1 state
+        run: python tests/test_software_track_browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: S1-browser-${{ matrix.os }}
+          path: build/screenshots/*.png
+          if-no-files-found: warn

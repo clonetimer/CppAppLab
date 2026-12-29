@@ -1,10 +1,15 @@
 # CppAppLab
 
-> **当前主线：Linux 原生 25/25 学习者发行版优先。** Ubuntu 22.04 LTS 与 Ubuntu 24.04 LTS 均有预编译 CLI 学习包基础；本阶段补齐解压后 25 个正式任务逐课记录 starter 的初始 PASS/FAIL，再要求 reference 版本通过 617 项完整验收，并验证本地浏览器工作台。Windows 原生 25/25 已明确延期，保留独立 Draft PR #110，不作为 Linux 发行阻塞项。
+## 软件开发教学体系 R1
+
+在本分支的浏览器工作台打开「软件开发」，从 S1 个人任务管理软件开始。将用户诉求写成可以复现的验收场景，保存草稿，按检查反馈修改，最后导出需求规格。S1 与 W1–W9 分开记录，不改变原有课程解锁条件。S2–S14 按顺序开发，尚未开放。
+
+- [学员路线和 S1 教程](course/software/ROADMAP.md)
+- [开发计划与双平台验收要求](docs/SOFTWARE_DEVELOPMENT_R1.md)
 
 **CppAppLab** is a hands-on C++ learning and engineering-practice platform. It takes a learner from the first C++ program to maintainable systems software, concurrent programs, TCP services, and an HTTP/1.1 server.
 
-## Linux 25-task package (priority)
+## Linux 25-task package
 
 Supported targets are native Ubuntu 22.04 LTS x86_64 and Ubuntu 24.04 LTS x86_64. The learner archive includes a prebuilt CppAppLab executable, all 25 W1-W9 lessons, learner templates, fixed acceptance fixtures, reference baselines and the local browser workbench. GCC, CMake and GoogleTest are installed on the target Ubuntu machine to build and formally check each learner's code.
 
@@ -27,18 +32,16 @@ Extract the learner package, run `./cppapplab` for the CLI learning home or `./s
 
 The authoritative catalog contains **25 formal tasks across W1-W9**. The frozen acceptance contract totals 617 checks. See [Chinese learning guide](course/LEARNING_GUIDE_ZH.md) and [course/task catalog](course/tasks.tsv).
 
-## Windows native support (deferred)
+## Native Windows and Ubuntu builds
 
-The existing Windows-native RC supports W1-W4. The user's requested [Windows Native 25/25 R1](docs/WINDOWS_NATIVE_25_R1.md) is deferred until after the Linux release. Draft PR #110 is retained as work-in-progress; no Windows 25-task claim is made in this release.
+The [Windows x64 RC.5](https://github.com/clonetimer/CppAppLab/releases/tag/v0.1.0-rc.5) and [Ubuntu x86_64 RC.4](https://github.com/clonetimer/CppAppLab/releases/tag/v0.1.0-rc.4) packages predate S1. Both support W1–W9. Windows RC.5 downloads private tools on first use.
 
-## Existing Windows RC
-
-The already published [Windows x64 Lean v0.1.0-rc.1](https://github.com/clonetimer/CppAppLab/releases/tag/v0.1.0-rc.1) remains unchanged. Linux release candidates will be published separately after both Ubuntu package matrices pass.
+For the R1 source preview, build the engine in `build` on Ubuntu or with native MinGW-w64 UCRT64 on Windows. From the checkout, run `python3 web/server/cppapplab_web.py --open-browser` on Ubuntu or `python web/server/cppapplab_web.py --open-browser` on Windows. Keep the compiler runtime on PATH. S1 uses only the local workbench and Python standard library.
 
 ## Development
 
 - C++17, CMake, GCC
-- Ubuntu 22.04 / 24.04 native and WSL2
+- Windows x64 native, Ubuntu 22.04 / 24.04 native and WSL2
 - GoogleTest / CTest, clang-format, clang-tidy, ASan and UBSan
 - Local browser service uses Python standard library and loopback-only HTTP
 

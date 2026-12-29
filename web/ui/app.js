@@ -2956,7 +2956,131 @@
     }
   }
 
+  // The software studio owns its draft, revisions and feedback independently
+  // of the active C++ workspace, browser history and W-series progress.
+  function bindSoftwareTrack() {
+    const dialog = $("software-dialog");
+    if (!dialog) return;
+    const form = $("software-form");
+    const fields = $("software-fields");
+    const feedback = $("software-feedback");
+    const exportLink = $("software-export");
+    const status = $("software-status");
+    const labels = { choice: "判断题", requirement: "用户需求", acceptance: "验收条件",
+      boundary: "异常情况", excluded: "暂不实现" };
+    const messages = {
+      NEW: "从用户原话中提取需求",
+      DRAFT: "草稿已保存",
+      PASS: "S1 自查通过",
+      REVISE: "已保存，请按反馈修改",
+      STALE: "内容已变更，请重新检查",
+      EDITING: "修改尚未保存"
+    };
+    let record = null;
+    let busy = false;
+    let dirty = false;
+
+    function answers() {
+      return Object.fromEntries(Object.keys(labels).map(key => [key, form.elements.namedItem(key).value]));
+    }
+
+    function renderFeedback() {
+      feedback.replaceChildren();
+      feedback.hidden = !record.feedback.length;
+      if (feedback.hidden) return;
+      const title = document.createElement("strong");
+      title.textContent = record.status === "PASS" ? "已覆盖全部检查要点" : "对照反馈修改需求";
+      feedback.append(title);
+      for (const item of record.feedback) {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = item.ok ? "software-ok" : "software-revise";
+        row.textContent = (item.ok ? "✓ " : "待改 · ") + labels[item.field] + "　" + item.message;
+        row.addEventListener("click", () => {
+          const target = item.field === "choice" ?
+            form.querySelector("input:checked") || form.querySelector("input") : form.elements.namedItem(item.field);
+          target.focus();
+        });
+        feedback.append(row);
+      }
+    }
+
+    function render() {
+      const current = dirty ? "EDITING" : record?.status;
+      dialog.dataset.status = busy ? "LOADING" : (current || "NEW");
+      status.textContent = messages[current] || "";
+      fields.disabled = busy || !record;
+      $("software-check").disabled = busy || !record || !state.csrfToken;
+      $("software-save").disabled = busy || !dirty || !state.csrfToken;
+      $("software-reload").hidden = true;
+      exportLink.hidden = busy || current !== "PASS";
+      if (exportLink.hidden) exportLink.removeAttribute("href");
+      else exportLink.href = "/api/v1/software-track/specification.md?revision=" +
+        encodeURIComponent(record.revision);
+      feedback.hidden = dirty || !record?.feedback.length;
+    }
+
+    async function request(action) {
+      if (busy || (action && (!record || !state.csrfToken))) return;
+      if (!action && dirty && !window.confirm("重新读取会替换未保存的草稿，继续吗？")) return;
+      busy = true;
+      const options = action ? { method: "POST", body: { answers: answers(), revision: record.revision } } : {};
+      render();
+      status.textContent = action === "check" ? "正在检查…" : action ? "正在保存…" : "正在读取…";
+      try {
+        const data = await api("/api/v1/software-track" + (action ? "/" + action : ""), options);
+        for (const key of Object.keys(labels)) form.elements.namedItem(key).value = data.answers[key];
+        // A RadioNodeList cannot be cleared by assigning an unmatched value.
+        if (!data.answers.choice) form.querySelectorAll("input").forEach(input => { input.checked = false; });
+        record = data;
+        dirty = false;
+        busy = false;
+        renderFeedback();
+        render();
+        if (action === "check" && dialog.open && !feedback.hidden) {
+          feedback.focus({ preventScroll: true });
+          feedback.scrollIntoView({ block: "start" });
+        }
+      } catch (error) {
+        busy = false;
+        render();
+        dialog.dataset.status = "ERROR";
+        status.textContent = error.message + (dirty ? " 草稿仍保留在本页。" : "");
+        exportLink.hidden = true;
+        $("software-reload").hidden = false;
+      }
+    }
+
+    $("software-open").addEventListener("click", () => {
+      if (!state.csrfToken) { toast("请等待工作台连接本地服务。"); return; }
+      $("software-path").open = window.matchMedia("(min-width: 761px)").matches;
+      dialog.showModal();
+      if (!dirty && !busy) {
+        $("software-lesson").scrollTop = 0;
+        request("");
+      }
+    });
+    $("software-close").addEventListener("click", () => dialog.close());
+    dialog.addEventListener("close", () => {
+      $("software-open").focus({ preventScroll: true });
+      if (dirty && !busy) toast("软件开发草稿保留在本页，刷新前请保存。");
+    });
+    $("software-reload").addEventListener("click", () => request(""));
+    $("software-save").addEventListener("click", () => request("save"));
+    $("software-check").addEventListener("click", () => request("check"));
+    form.addEventListener("submit", event => event.preventDefault());
+    form.addEventListener("input", () => {
+      if (busy || !record) return;
+      dirty = Object.entries(answers()).some(([key, value]) => value !== record.answers[key]);
+      render();
+    });
+    window.addEventListener("beforeunload", event => {
+      if (dirty) { event.preventDefault(); event.returnValue = ""; }
+    });
+  }
+
   function bindEvents() {
+    bindSoftwareTrack();
     // Match Monaco to the system palette without recreating models or buffers.
     window.matchMedia?.("(prefers-color-scheme: dark)")?.addEventListener?.("change", () => {
       state.monaco?.editor?.setTheme?.(editorTheme());
@@ -3041,7 +3165,7 @@
     });
     ui.historyClose.addEventListener("click", () => { ui.historyPanel.hidden = true; });
     document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && !ui.guideDialog.open && !ui.historyPanel.hidden) {
+      if (event.key === "Escape" && !$("software-dialog")?.open && !ui.guideDialog.open && !ui.historyPanel.hidden) {
         event.preventDefault();
         ui.historyPanel.hidden = true;
         ui.historyButton.focus();

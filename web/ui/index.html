@@ -16,7 +16,10 @@
         <span><strong>CppAppLab</strong><small>Browser Learning Workbench</small></span>
       </a>
       <div class="topbar-right">
-        <button id="guide-button" type="button" class="secondary-button" aria-haspopup="dialog" aria-controls="learning-guide">中文学习指南</button>
+        <div class="track-tools">
+          <button id="software-open" type="button" class="secondary-button" aria-haspopup="dialog" aria-controls="software-dialog">软件开发</button>
+          <button id="guide-button" type="button" class="secondary-button" aria-haspopup="dialog" aria-controls="learning-guide">中文学习指南</button>
+        </div>
         <span id="engine-status" class="connection"><span class="pulse"></span>正在连接本地引擎</span>
         <span id="progress-summary" class="progress-summary">课程进度读取中</span>
       </div>
@@ -318,6 +321,75 @@
       </section>
     </div>
     <p id="modern-status" class="knowledge-status" role="status" aria-live="polite"></p>
+  </dialog>
+  <dialog id="software-dialog" class="learning-guide software-dialog" aria-labelledby="software-title">
+    <div class="guide-heading">
+      <h2 id="software-title">软件开发</h2>
+      <button id="software-close" type="button" class="secondary-button">返回工作台</button>
+    </div>
+    <div class="software-body">
+      <details id="software-path" class="software-path" open>
+        <summary>课程路线 · S1–S14</summary>
+        <p>当前开放 S1，后续课程按顺序开放。进度与 W 系列分开保存。</p>
+        <ol id="software-route">
+          <li aria-current="step"><b>S1</b>软件需求分析与功能分解</li>
+          <li><b>S2</b>工程创建、CMake、Git</li>
+          <li><b>S3</b>UML、模块划分与接口设计</li>
+          <li><b>S4</b>常用设计模式与解耦</li>
+          <li><b>S5</b>Qt 基础与窗口开发</li>
+          <li><b>S6</b>信号槽、事件与界面交互</li>
+          <li><b>S7</b>SQLite 与数据管理</li>
+          <li><b>S8</b>配置、日志与异常处理</li>
+          <li><b>S9</b>多线程与界面响应</li>
+          <li><b>S10</b>图表与实时数据可视化</li>
+          <li><b>S11</b>插件化与模块扩展</li>
+          <li><b>S12</b>自动化测试与持续集成</li>
+          <li><b>S13</b>软件打包、安装与升级</li>
+          <li><b>S14</b>综合软件开发实践</li>
+        </ol>
+      </details>
+      <article id="software-lesson">
+        <h3>S1 · 软件需求分析与功能分解</h3>
+        <p>为个人任务管理软件写一份需求规格，让开发者知道要实现什么，让测试者知道怎样判断功能是否符合预期。</p>
+        <blockquote>“我一个人在电脑上离线记待办。输入任务标题就能添加任务，重新打开软件时还能看到它。只填空格时别保存。第一版不用云同步。”</blockquote>
+        <details class="software-example">
+          <summary>看一个例子 · 如何把“好用”改写成验收条件</summary>
+          <p>“查找任务要好用”很难判断。先给出初始数据，再写操作和可观察结果。例如，列表里已有“买菜”和“跑步”，输入“买”后只显示“买菜”。</p>
+          <p>这次只练习新增任务。分别考虑有效标题、空白标题以及首版暂缓的功能。</p>
+        </details>
+        <div id="software-feedback" tabindex="-1" hidden></div>
+        <form id="software-form" autocomplete="off">
+          <fieldset id="software-fields" disabled>
+            <legend>1 · 哪一项可以直接验收？</legend>
+            <label><input type="radio" name="choice" value="fast">响应够快</label>
+            <label><input type="radio" name="choice" value="persist">新增“买牛奶”，重启后列表仍有“买牛奶”</label>
+            <label><input type="radio" name="choice" value="nice">界面美观</label>
+            <h4>2 · 写清功能和验收条件</h4>
+            <label>用户需求<span>谁需要做什么？请写出使用者、动作和对象。</span>
+              <textarea name="requirement" maxlength="500" rows="2" placeholder="作为……，我希望……"></textarea>
+            </label>
+            <label>验收条件<span>说明新增操作和重启后能看到的结果，两处都用引号标出同一任务标题。</span>
+              <textarea name="acceptance" maxlength="500" rows="2" placeholder="当我……，重启后……"></textarea>
+            </label>
+            <h4>3 · 确定边界和首版范围</h4>
+            <label>异常情况<span>如果标题只有空格，程序应该怎样处理这次新增？</span>
+              <textarea name="boundary" maxlength="500" rows="2" placeholder="当……时，系统……"></textarea>
+            </label>
+            <label>暂不实现<span>根据用户的原话，列出可以延后的功能。</span>
+              <textarea name="excluded" maxlength="500" rows="2" placeholder="首版不做……"></textarea>
+            </label>
+          </fieldset>
+        </form>
+        <p class="software-note">检查时会保存答案，并按固定要点提供反馈。请另行核对文字是否符合用户原意。通过后可导出 Markdown 需求规格。</p>
+      </article>
+    </div>
+    <footer class="software-footer">
+      <span id="software-status" role="status"></span>
+      <button id="software-reload" class="secondary-button" type="button" hidden>重新读取</button>
+      <a id="software-export" download="S1-requirements.md" hidden>导出需求规格</a>
+      <button id="software-save" class="secondary-button" type="button" disabled>保存草稿</button>
+      <button id="software-check" class="primary-button" type="button" disabled>检查需求</button>
+    </footer>
   </dialog>
 </body>
 </html>

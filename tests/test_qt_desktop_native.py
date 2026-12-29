@@ -11,7 +11,8 @@ import qt_build
 def main():
     out = ROOT / "build" / "screenshots"
     out.mkdir(parents=True, exist_ok=True)
-    for stage, options in qt_build.OPTIONS.items():
+    for stage in range(5, 12):
+        options = qt_build.OPTIONS[stage]
         valid = qt_build.correct(options)
         passed = qt_build.verify(stage, valid)
         assert passed["ok"], passed

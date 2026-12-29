@@ -1688,6 +1688,9 @@ class CppAppLabRequestHandler(BaseHTTPRequestHandler):
                     *, attachment: str | None = None) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
+        if status >= 400 and self.command in ("POST", "PUT"):
+            # A rejected request can still have an unread body on this HTTP/1.1 connection.
+            self.send_header("Connection", "close")
         if attachment:
             self.send_header("Content-Disposition", f'attachment; filename="{attachment}"')
         self.send_header("Content-Length", str(len(body)))

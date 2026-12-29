@@ -24,7 +24,8 @@ def exercise(page, base, images):
     rows = [line.split("\t") for line in (ROOT / "course/tasks.tsv").read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.startswith("#")]
     assert sum(1 if row[8] == "exact_stdout" else int(row[11]) for row in rows) == 617
-    assert page.request.post(route + "/save", data={}, headers={"Origin": base}).status == 403
+    rejected = page.request.post(route + "/save", data={}, headers={"Origin": base})
+    assert rejected.status == 403 and rejected.headers.get("connection") == "close"
     assert page.request.get(route + "/specification.md").status == 409
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -35,7 +36,9 @@ def exercise(page, base, images):
     page.locator("#continue-button").click()
     page.locator("#start-button").click()
     editor = page.locator("#source-editor")
+    expect(editor).to_be_visible(timeout=20000)
     expect(editor).to_be_editable(timeout=20000)
+    expect(page.locator("#workspace-state")).to_have_text("工作区已就绪")
     source = editor.input_value() + "\n// Keep this W1 edit across S1\n"
     editor.fill(source)
     here = page.url
@@ -59,6 +62,7 @@ def exercise(page, base, images):
     status("DRAFT")
     page.locator("#software-close").click()
     assert editor.input_value() == source and page.url == here
+    expect(page.locator("#save-state")).to_have_text("已保存到本地工作区")
     page.reload()
     expect(page.locator("#progress-summary")).to_contain_text("0 / 25")
     page.locator("#software-open").click()

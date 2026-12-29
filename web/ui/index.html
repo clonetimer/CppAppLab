@@ -353,9 +353,14 @@
         <p>为个人任务管理软件写一份需求规格，让开发者知道要实现什么，让测试者知道怎样判断功能是否符合预期。</p>
         <blockquote>“我一个人在电脑上离线记待办。输入任务标题就能添加任务，重新打开软件时还能看到它。只填空格时别保存。第一版不用云同步。”</blockquote>
         <details class="software-example">
-          <summary>看一个例子 · 如何把“好用”改写成验收条件</summary>
-          <p>“查找任务要好用”很难判断。先给出初始数据，再写操作和可观察结果。例如，列表里已有“买菜”和“跑步”，输入“买”后只显示“买菜”。</p>
-          <p>这次只练习新增任务。分别考虑有效标题、空白标题以及首版暂缓的功能。</p>
+          <summary>看例子 · 把“查找好用”拆成能验证的功能</summary>
+          <p>用户说“查找任务要好用”。先问他想按什么查、怎样算找到。假设他想按标题查，列表中已有“买菜”和“跑步”。</p>
+          <ol>
+            <li><strong>筛选</strong>　输入“买”，只显示“买菜”。</li>
+            <li><strong>处理无匹配</strong>　换成“书”，看到空列表和无匹配提示。</li>
+            <li><strong>恢复列表</strong>　清空输入框，两条任务都重新出现。</li>
+          </ol>
+          <p>分开验证这三项，就能区分“筛选正确”和“清空后仍丢失任务”。现在回到上面的新增需求，想想哪些行为要分开验证。</p>
         </details>
         <div id="software-feedback" tabindex="-1" hidden></div>
         <form id="software-form" autocomplete="off">
@@ -380,6 +385,12 @@
             </label>
           </fieldset>
         </form>
+        <details class="software-example" id="software-hints">
+          <summary>卡住了？按需查看三条提示</summary>
+          <details><summary>提示 1 · 找动作</summary><p>圈出用户做的事和软件给出的结果。输入有效标题和输入空格时，结果应该一样吗？</p></details>
+          <details><summary>提示 2 · 写场景</summary><p>先写起始状态，再写操作，最后写期望结果。刚添加完能看到任务，是否足以证明下次打开还能找到它？</p></details>
+          <details><summary>提示 3 · 用反例检查</summary><p>一款程序关掉就丢数据，另一款允许保存空标题。你的哪一条要求能分别发现这些问题？</p></details>
+        </details>
         <p class="software-note">检查时会保存答案，并按固定要点提供反馈。请另行核对文字是否符合用户原意。通过后可导出 Markdown 需求规格。</p>
       </article>
     </div>

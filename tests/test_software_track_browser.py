@@ -55,6 +55,11 @@ def exercise(page, base, images):
     status("NEW")
     assert page.locator("#software-route li b").all_text_contents() == [f"S{i}" for i in range(1, 15)]
     page.screenshot(path=images / "S1-start.png")
+    example = page.locator("#software-lesson > details").first
+    example.locator("summary").click()
+    expect(example.locator("li")).to_have_count(3)
+    expect(page.locator("#software-hints details")).to_have_count(3)
+    example.locator("summary").click()
     page.locator('input[value="fast"]').check()
     requirement = page.locator('[name="requirement"]')
     requirement.fill("作为个人用户，我想离线新增一条有标题的任务。")

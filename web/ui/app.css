@@ -1285,6 +1285,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 #software-lesson p { margin: 8px 0; }
 #software-lesson blockquote { margin: 14px 0; border-left: 3px solid var(--accent); background: var(--surface-2); padding: 10px 16px; }
 .software-example { margin-bottom: 20px; color: var(--text-soft); }
+.software-example summary { cursor: pointer; }
+.software-example details { margin: 8px 0 0 12px; }
 #software-fields { border: 0; min-width: 0; margin: 0; padding: 0; }
 #software-fields legend, #software-fields h4 { padding: 0; margin: 18px 0 8px; font-size: 15px; font-weight: 650; }
 #software-fields label { display: block; margin-top: 10px; font-weight: 600; }

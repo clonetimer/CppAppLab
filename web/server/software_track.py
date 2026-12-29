@@ -50,21 +50,25 @@ def _feedback(answers: dict[str, str]) -> list[dict]:
         (re.search(_ADD, requirement), "写明使用者要执行的新增操作。"),
         (re.search(r"任务|待办|事项|todo|task", requirement), "说明要新增的对象，例如一条待办任务。"),
     ], "包含使用者、操作和任务对象。")
-    acceptance = answers["acceptance"].casefold()
-    titles = [match.group(0)[1:-1].strip() for match in _TITLE.finditer(acceptance)]
-    # An example title may itself contain words such as '重启' or '显示'.
-    steps = _TITLE.sub(" ", acceptance)
-    restart = re.search(r"重启|重新(?:启动|打开|进入|运行)|再次(?:打开|启动)|重开|再打开|restart|reopen|relaunch", steps)
-    result = steps[restart.end():] if restart else ""
+    acceptance = answers["acceptance"]
+    # Mask quoted titles without moving offsets. A task could itself be named “重启”.
+    steps = _TITLE.sub(lambda match: " " * len(match.group()), acceptance)
+    restart = re.search(r"重启|重新(?:启动|打开|进入|运行)|再次(?:打开|启动)|重开|再打开|restart|reopen|relaunch",
+                        steps, re.IGNORECASE)
+    split = restart.start() if restart else len(steps)
+    titles = [m.group(0)[1:-1].strip() for m in _TITLE.finditer(acceptance, 0, split)]
+    result_titles = [m.group(0)[1:-1].strip() for m in _TITLE.finditer(acceptance, split)]
+    result = steps[restart.end():].casefold() if restart else ""
     note("acceptance", [
-        (re.search(_ADD, steps[:restart.start()] if restart else steps), "先写明新增任务的操作，再写重启步骤。"),
+        (re.search(_ADD, steps[:split], re.IGNORECASE), "先写明新增任务的操作，再写重启步骤。"),
         (titles and all(titles), "用引号写出测试时实际输入的任务标题。"),
-        (len(set(titles)) == 1, "核对引号内的任务标题。重启后应看到刚刚添加的同一条任务。"),
         (restart, "补充关闭并重新打开软件的步骤，验证任务是否保留。"),
+        (result_titles and set(titles) == set(result_titles),
+         "重启前后都用引号写出同一任务标题，便于逐字核对。"),
         (re.search(r"看到|可见|显示|找到|存在|仍有|仍在|还在|仍然有|依然有|还有|保留|可查|查到|包含|列出|visible|see|show|remain|present", result)
          and not re.search(r"看不到|找不到|消失|丢失|不(?:会|再)?(?:显示|存在|可见|保留|能看到|能找到)|not visible", result),
          "重启后，列表中应当可以找到刚才添加的任务。写明观察到的结果。"),
-    ], "包含具体输入、重启步骤和可观察结果。请再核对前后标题是否一致。")
+    ], "包含新增操作、重启步骤和相同标题的可观察结果。")
     boundary = answers["boundary"].casefold()
     note("boundary", [
         (re.search(r"标题|任务名|名称|title|name", boundary), "指出要检查的字段，例如任务标题。"),
@@ -75,6 +79,8 @@ def _feedback(answers: dict[str, str]) -> list[dict]:
     ], "考虑了空白标题和拒绝创建的行为。")
     excluded = answers["excluded"].casefold()
     note("excluded", [
+        (not re.search(r"(?<!不)(?:必须|首版要|首版需|第一版要|立即)(?:实现|支持|做|提供)?(?:云|跨设备|多端)同步", excluded),
+         "用户希望首版推迟同步功能，请检查这里是否写成了本次必须实现。"),
         (re.search(r"云|跨设备|多设备|多端|跨端|cloud|device", excluded) and re.search(r"同步|sync", excluded),
          "聚焦单机离线使用。哪项跨设备的数据同步需求可以推迟？"),
     ], "列出了首版暂缓的同步功能。")

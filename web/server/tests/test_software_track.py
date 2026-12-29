@@ -60,6 +60,10 @@ class SoftwareTrackTests(unittest.TestCase):
             ("acceptance", "新增任务，重启后列表仍可见"),
             ("acceptance", "新建“看书”，重启后看到“喝水”。"),
             ("acceptance", "添加“  ”，重启后仍显示"),
+            ("acceptance", "添加“报告”，重启后仍然显示。"),
+            ("acceptance", "添加任务，重启后仍然显示“报告”。"),
+            ("acceptance", "添加“Report”，重启后看到“report”。"),
+            ("excluded", "首版必须实现云同步。"),
             ("boundary", "空白标题也允许添加"), ("excluded", "本地保存"),
         ]:
             with self.subTest(key=key, value=value):
@@ -69,7 +73,7 @@ class SoftwareTrackTests(unittest.TestCase):
                 self.assertEqual([f["field"] for f in failures], [key])
                 self.assertTrue(failures[0]["message"])
                 self.assertEqual(track.load(self.root), result)
-        result = self.write(requirement="我想创建一个待办", acceptance='新建「读书」，重新打开后能看到该任务。',
+        result = self.write(requirement="我想创建一个待办", acceptance='新建「读书」，重新打开后能看到「读书」。',
                             boundary="任务名只包含空白时不保存。", excluded="跨设备同步")
         self.assertEqual(result["status"], "PASS")
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import json
 import os
 from pathlib import Path
 import struct
@@ -32,11 +33,29 @@ def ascii_tool_path(path: Path) -> Path | None:
     return None
 
 
-def restrict_tool_path(tools: Path, system: Path) -> None:
+def restrict_tool_path(tools: Path, system: Path, *, online: bool = False) -> None:
     # Keep only the S2 Git executable in memory, never its directory on PATH.
     import s2_git
-    s2_git.remember_windows_git()
+    s2_git.remember_windows_git(tools / "mingit/cmd/git.exe" if online else None)
     os.environ["PATH"] = os.pathsep.join((str(tools / "bin"), str(system / "System32"), str(system)))
+
+
+def check_online_tools(root: Path, web) -> None:
+    prefix = root / "toolchain"
+    for name in (".ready", "mingit/cmd/git.exe", "bin/objdump.exe", "bin/Qt6Widgets.dll",
+                 "bin/Qt6Sql.dll", "lib/cmake/Qt6/Qt6Config.cmake", "lib/cmake/GTest/GTestConfig.cmake"):
+        if not (prefix / name).is_file():
+            raise RuntimeError(f"私有开发工具不完整，缺少 {name}。请重新解压到空目录并启动。")
+        web._validate_native_path_chain(prefix / name)
+    manifest = root / "package-manifest.json"
+    web._validate_native_path_chain(manifest)
+    try:
+        sha = json.loads(manifest.read_bytes())["source_commit"]
+        ready = (prefix / ".ready").read_text(encoding="ascii").strip()
+        if not ready or ready != sha:
+            raise ValueError
+    except (KeyError, TypeError, ValueError) as exc:
+        raise RuntimeError("工具链与程序包版本不一致。请将新版解压到空目录，不要覆盖旧版。") from exc
 
 
 def configure(root: Path, web) -> tuple[Path, Path]:
@@ -45,6 +64,7 @@ def configure(root: Path, web) -> tuple[Path, Path]:
     binary = root / "bin/cppapplab.exe"
     runtime = root / "runtime/python.exe"
     external = (root / "EXTERNAL_TOOLCHAIN").is_file()
+    online = not external and (root / "prepare-runtime.py").is_file()
     if external:
         configured = os.environ.get("CPPAPPLAB_UCRT64_ROOT")
         if not configured or not Path(configured).is_absolute():
@@ -62,6 +82,8 @@ def configure(root: Path, web) -> tuple[Path, Path]:
     for name in ("g++.exe", "gcc.exe", "cmake.exe", "ctest.exe", "ninja.exe", "gdb.exe"):
         if not (prefix / "bin" / name).is_file():
             raise RuntimeError(f"Incomplete selected UCRT64 toolchain: {name}")
+    if online:
+        check_online_tools(root, web)
     tools = ascii_tool_path(prefix)
     if tools is None:
         raise RuntimeError("请将程序包解压到可写的英文目录（可含空格），例如 D:\\CppAppLab。"
@@ -80,10 +102,11 @@ def configure(root: Path, web) -> tuple[Path, Path]:
     for key in tuple(os.environ):
         upper = key.upper()
         if upper in clear_exact or upper.startswith(
-                ("CMAKE_", "CTEST_", "GTEST_", "PYTHON", "PKG_CONFIG_", "MSYS2_")):
+                ("CMAKE_", "CTEST_", "GTEST_", "PYTHON", "PKG_CONFIG_", "MSYS2_",
+                 "QT_", "QML_", "QT6_", "QTDIR")):
             os.environ.pop(key, None)
     system = Path(os.environ.get("SystemRoot", r"C:\Windows"))
-    restrict_tool_path(tools, system)
+    restrict_tool_path(tools, system, online=online)
     os.environ["CMAKE_PREFIX_PATH"] = str(tools)
     # MSYS2 GCC is built with --with-sysroot=/ucrt64 and native headers
     # relative to that root. A relocated prefix must not depend on the
@@ -183,6 +206,24 @@ def verify_tools(binary: Path, prefix: Path) -> None:
     print("[PASS] Relocated GCC C++17 header, link and executable probe.", flush=True)
 
 
+def verify_software_tools(prefix: Path) -> None:
+    """Probe the same private Git, Qt and SQLite stack used by S2 and S7."""
+    import qt_build
+    import s2_git
+
+    git = s2_git._windows_git()
+    if git is None or not git.samefile(prefix / "mingit/cmd/git.exe"):
+        raise RuntimeError("无法定位当前工具包的 Git。请检查完整解压的目录。")
+    with tempfile.TemporaryDirectory(prefix="cppapplab-git-probe-") as directory:
+        home = Path(directory)
+        subprocess.run([str(git), "init", "-q", "-b", "main"], cwd=home,
+                       env=s2_git._environment(git, home), check=True, timeout=20)
+    result = qt_build.verify(7, qt_build.solution(7))
+    if not result["ok"]:
+        raise RuntimeError(result["message"] + "\n" + result["log"])
+    print("[PASS] Private Git + Qt 6 Widgets/QSQLITE probe.", flush=True)
+
+
 def main() -> int:
     # Embedded Python ignores PYTHONIOENCODING in isolated mode. Windows
     # redirected output may otherwise default to cp1252 (or another ANSI
@@ -191,7 +232,7 @@ def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         if stream is not None:
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
-    parser = argparse.ArgumentParser(description="CppAppLab native Windows portable candidate")
+    parser = argparse.ArgumentParser(description="CppAppLab for native Windows x64")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--verify-tools", action="store_true")
@@ -206,7 +247,8 @@ def main() -> int:
         binary, prefix = configure(root, web)
         if args.cli is not None:
             return subprocess.call([str(binary), *args.cli], cwd=root)
-        print("CppAppLab Windows 原生候选包", flush=True)
+        online = (root / "prepare-runtime.py").is_file() and not (root / "EXTERNAL_TOOLCHAIN").is_file()
+        print("CppAppLab Windows 原生版" if online else "CppAppLab Windows 原生候选包", flush=True)
         if (root / "EXTERNAL_TOOLCHAIN").is_file():
             print("外部工具链模式：使用已安装的 Python 与 UCRT64。", flush=True)
         if (root / "EXTERNAL_TOOLCHAIN").is_file() and not args.verify_tools:
@@ -217,6 +259,8 @@ def main() -> int:
                   "本程序不会修改系统设置。", flush=True)
         if args.verify_tools:
             verify_tools(binary, prefix)
+            if online:
+                verify_software_tools(prefix)
             return 0
         options = ["--root", str(root), "--cppapplab", str(binary),
                    "--host", "127.0.0.1", "--port", str(args.port)]

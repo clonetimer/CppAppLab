@@ -30,7 +30,7 @@ from package_windows_native import Archive
 def verify_extract(archive: Path, destination: Path, *, external: bool = False) -> dict:
     with zipfile.ZipFile(archive) as z:
         manifest = json.loads(z.read("package-manifest.json"))
-        assert manifest["status"] == "CI_CANDIDATE_NOT_PUBLIC_RELEASE"
+        assert manifest["status"] == ("R1_NATIVE_ONLINE" if manifest.get("profile") == "native-online" else "CI_CANDIDATE_NOT_PUBLIC_RELEASE")
         assert "CppAppLab.exe" in manifest["files"]
         assert "docs/CP7_WINDOWS_HANDOVER.md" in manifest["files"]
         assert "docs/CP7_WINDOWS_REDISTRIBUTION.md" in manifest["files"]
@@ -261,6 +261,18 @@ def verify(archive: Path, external_prefix: Path | None = None,
         env["GCC_EXEC_PREFIX"] = str(base / "nonexistent-host-gcc")
         env["CPPAPPLAB_NATIVE_SYSROOT"] = str(base / "nonexistent-host-sysroot")
         launcher = package / "CppAppLab.exe"
+        online = manifest.get("profile") == "native-online"
+        if online:
+            assert not prefix.exists() and not python.exists()
+            assert manifest["source_commit"] == os.environ.get("GITHUB_SHA", manifest["source_commit"])
+            assert {name for name in manifest["files"] if name.lower().endswith((".dll", ".exe"))} == {
+                "CppAppLab.exe", "bin/cppapplab.exe"}
+            fresh = env.copy()
+            fresh.pop("CPPAPPLAB_NATIVE_R1_DIAGNOSTIC_GATE")
+            subprocess.run([str(launcher), "--verify-tools"], cwd=base, env=fresh,
+                           check=True, timeout=1800)
+            assert (prefix / ".ready").is_file() and (prefix / "mingit/cmd/git.exe").is_file()
+            print("[PASS] Online first launch with system-only PATH and no external development tools.", flush=True)
         if external:
             # Explicit paths only: test absence of each prerequisite independently.
             def missing_dependency(settings, marker):
@@ -295,7 +307,10 @@ def verify(archive: Path, external_prefix: Path | None = None,
         versions = batch("Start-CppAppLab.cmd", "--verify-tools")
         assert versions.returncode == 0, versions.stdout
         assert "x86_64-w64-mingw32" in versions.stdout and "gdb.exe:" in versions.stdout
-        assert "CppAppLab Windows 原生候选包" in versions.stdout, versions.stdout
+        banner = "CppAppLab Windows 原生版" if online else "CppAppLab Windows 原生候选包"
+        assert banner in versions.stdout, versions.stdout
+        if online:
+            assert "[PASS] Private Git + Qt 6 Widgets/QSQLITE probe." in versions.stdout, versions.stdout
         assert "[PASS] Relocated GCC C++17 header, link and executable probe." in versions.stdout, versions.stdout
         print(versions.stdout)
         native_versions = subprocess.run([str(launcher), "--verify-tools"],

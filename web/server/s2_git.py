@@ -26,6 +26,7 @@ SOLUTION = "\n".join(command for command, _ in _STEPS)
 _FILES = {"CMakeLists.txt", ".gitignore", "requirements.md",
           "include/task.hpp", "src/main.cpp", "src/task.cpp"}
 _HOST_GIT: Path | None = None
+_PRIVATE_GIT: Path | None = None
 
 
 def _find_git(directories: list[Path], name: str) -> Path | None:
@@ -51,13 +52,17 @@ def _windows_path() -> list[Path]:
     return [Path(entry.strip('"')) for entry in os.environ.get("PATH", "").split(os.pathsep)]
 
 
-def remember_windows_git() -> None:
+def remember_windows_git(private: Path | None = None) -> None:
     """Called once before the launcher restricts PATH. Do not run anything here."""
-    global _HOST_GIT
-    _HOST_GIT = _find_git(_windows_path(), "git.exe")
+    global _HOST_GIT, _PRIVATE_GIT
+    _PRIVATE_GIT = private
+    _HOST_GIT = None if private else _find_git(_windows_path(), "git.exe")
 
 
 def _windows_git() -> Path | None:
+    if _PRIVATE_GIT is not None:
+        # A damaged private installation must never silently switch to host Git.
+        return _find_git([_PRIVATE_GIT.parent], "git.exe")
     directories = _windows_path()
     # The selected private tools take precedence. Recheck the saved file at use.
     if _HOST_GIT is not None:

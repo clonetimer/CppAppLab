@@ -25,10 +25,18 @@ source "$PACKAGE_ROOT/scripts/lib/ubuntu-support.sh"
 cppapplab_check_ubuntu > "$TEMP_ROOT/platform.log"
 # shellcheck disable=SC1091
 source /etc/os-release
-if [[ "$(basename "$PACKAGE_ROOT")" != "CppAppLab-learner-ubuntu$VERSION_ID-x86_64-"* ]] ||
-   ! grep -Fq "Build target: Ubuntu $VERSION_ID LTS x86_64" "$PACKAGE_ROOT/BUILD-INFO.txt" ||
-   ! grep -Fq "Ubuntu $VERSION_ID LTS" "$PACKAGE_ROOT/README.md"; then
-    echo "[FAIL] Learner package target metadata does not match the build host." >&2
+# The R1 release is built on 22.04 and exercised unchanged on both versions.
+# Per-series CI packages still carry their actual build series in all three places.
+built_on="$(awk '/^Build target: Ubuntu / {print $4}' "$PACKAGE_ROOT/BUILD-INFO.txt")"
+case "$built_on:$VERSION_ID" in
+    22.04:22.04|22.04:24.04|24.04:24.04) ;;
+    *) echo "[FAIL] Ubuntu $built_on package cannot be tested on $VERSION_ID." >&2; exit 1 ;;
+esac
+if [[ "$(basename "$PACKAGE_ROOT")" != "CppAppLab-learner-ubuntu$built_on-x86_64-"* ]] ||
+   [[ ! -x "$PACKAGE_ROOT/prepare-ubuntu" ]] ||
+   ! grep -Fxq "Build target: Ubuntu $built_on LTS x86_64" "$PACKAGE_ROOT/BUILD-INFO.txt" ||
+   ! grep -Fq "Ubuntu $built_on LTS" "$PACKAGE_ROOT/README.md"; then
+    echo "[FAIL] Learner package target metadata is inconsistent." >&2
     cat "$PACKAGE_ROOT/BUILD-INFO.txt" >&2
     exit 1
 fi

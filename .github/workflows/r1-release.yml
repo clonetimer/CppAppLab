@@ -1,0 +1,266 @@
+name: R1 learner release
+on:
+  push:
+    branches: [feat/software-development-r1]
+permissions:
+  contents: read
+concurrency:
+  group: r1-learner-release
+  cancel-in-progress: false
+
+env:
+  LINUX_FILE: CppAppLab-Ubuntu-22.04-24.04-x86_64-v0.2.0.tar.gz
+  WINDOWS_FILE: CppAppLab-Windows-x64-Native-Online-v0.2.0.zip
+jobs:
+  ubuntu:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build one CLI on the oldest supported ABI
+        run: |
+          python3 tests/test_prepare_ubuntu.py
+          cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCPPAPPLAB_FETCH_GTEST=OFF -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
+          cmake --build build-release --parallel 2
+          readelf -V build-release/cppapplab > versions.txt
+          highest=$(grep -oE 'GLIBC_[0-9.]+' versions.txt | sort -Vu | tail -1)
+          echo "Highest glibc requirement: $highest"
+          test "$(printf '%s\n' "$highest" GLIBC_2.35 | sort -V | tail -1)" = GLIBC_2.35
+          if grep -q GLIBCXX_ versions.txt; then exit 1; fi
+          bash scripts/package_release.sh
+          (cd dist && sha256sum -c SHA256SUMS)
+          mkdir outgoing
+          mv dist/CppAppLab-learner-*.tar.gz "outgoing/$LINUX_FILE"
+          (cd outgoing && sha256sum "$LINUX_FILE" > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r1-ubuntu
+          path: outgoing/
+          if-no-files-found: error
+          compression-level: 0
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare MSYS2 base and trusted keyring only (no native packages)
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MSYS
+          update: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Replay all exact signed UCRT64 archives against the frozen lock
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          python -m unittest discover -s web/server/tests -p 'test_wsl_handoff.py'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s web/server/tests -p 'test_source_transfer_status.py'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s tests -p 'test_windows_toolchain_lock.py'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s tests -p 'test_windows_toolchain_replay.py'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $report = Join-Path $env:RUNNER_TEMP 'cppapplab-native-package/acquisition-replay.json'
+          python scripts/replay_windows_toolchain_lock.py --msys2-root $env:MSYS2_LOCATION --baseline packaging/windows/ucrt64-versions.json --lock packaging/windows/ucrt64-archives.json --output $report
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build the actual release learner engine
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $prefix = Join-Path $env:MSYS2_LOCATION 'ucrt64'
+          $toolBin = Join-Path $prefix 'bin'
+          $env:PATH = "$toolBin;$env:PATH"
+          $build = Join-Path $env:RUNNER_TEMP 'cppapplab native release build'
+          & (Join-Path $toolBin 'cmake.exe') -S . -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCPPAPPLAB_FETCH_GTEST=OFF -DCPPAPPLAB_WARNINGS_AS_ERRORS=ON "-DCMAKE_CXX_COMPILER=$toolBin/g++.exe" "-DCMAKE_MAKE_PROGRAM=$toolBin/ninja.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $toolBin 'cmake.exe') --build $build --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $build 'cppapplab.exe') --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Acquire checksum-pinned official embedded Python
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'python-3.14.10-embed-amd64.zip'
+          Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-amd64.zip' -OutFile $archive
+          $sha = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($sha -ne '90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159') {
+            throw "Official embedded Python archive SHA-256 mismatch: $sha"
+          }
+      - name: Create native learner ZIP with exact installed versions and file hashes
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $build = Join-Path $env:RUNNER_TEMP 'cppapplab native release build'
+          $binary = Join-Path $build 'cppapplab.exe'
+          $pythonZip = Join-Path $env:RUNNER_TEMP 'python-3.14.10-embed-amd64.zip'
+          $out = Join-Path $env:RUNNER_TEMP 'cppapplab-native-package'
+          python -m py_compile scripts/package_windows_native.py packaging/windows/start-native.py tests/test_windows_native_package.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/package_windows_native.py --root . --binary $binary --msys2-root $env:MSYS2_LOCATION --python-zip $pythonZip --acquisition-report (Join-Path $out 'acquisition-replay.json') --output $out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build allowlisted external-toolchain ZIP from the verified full candidate
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $full = Join-Path $env:RUNNER_TEMP 'cppapplab-native-package'
+          $lean = Join-Path $env:RUNNER_TEMP 'cppapplab-lean-package'
+          $archives = @(Get-ChildItem -LiteralPath $full -Filter '*.zip' -File)
+          if ($archives.Count -ne 1) { throw 'Expected one full candidate ZIP.' }
+          python scripts/package_windows_lean.py --root . --full $archives[0].FullName --prefix (Join-Path $env:MSYS2_LOCATION 'ucrt64') --output $lean
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Assemble the online ZIP without redistributing toolchain binaries
+        run: |
+          python tests/test_windows_online.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $full = Get-ChildItem "$env:RUNNER_TEMP/cppapplab-native-package/*.zip"
+          $lean = Get-ChildItem "$env:RUNNER_TEMP/cppapplab-lean-package/*.zip"
+          python scripts/package_windows_online.py $full.FullName $lean.FullName outgoing --extra-lock packaging/windows/software-tools.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path "outgoing/$env:WINDOWS_FILE")) { throw "Unexpected archive name" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r1-windows
+          path: outgoing/
+          if-no-files-found: error
+          compression-level: 0
+
+  installed-ubuntu:
+    needs: ubuntu
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+        track: [W, S]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: r1-ubuntu
+          path: incoming
+      - name: Run before installing dependencies, then configure from the extracted package
+        run: |
+          (cd incoming && sha256sum -c SHA256SUMS)
+          mkdir extracted
+          tar -xzf "incoming/$LINUX_FILE" -C extracted --strip-components=1
+          ./extracted/cppapplab --help
+          ./extracted/cppapplab --version | grep -F '0.2.0'
+          grep -Fx "Source commit: $GITHUB_SHA" extracted/BUILD-INFO.txt
+          ./extracted/prepare-ubuntu --install
+          ./extracted/prepare-ubuntu --check
+      - name: Validate 25 W lessons and 617 checks in a relocated package
+        if: matrix.track == 'W'
+        run: |
+          bash scripts/smoke_learner_package.sh "incoming/$LINUX_FILE"
+          python3 tests/test_linux_25_task_package.py "incoming/$LINUX_FILE" --output evidence
+      - uses: actions/setup-python@v5
+        if: matrix.track == 'S'
+        with:
+          python-version: '3.12'
+      - name: Start the installed workbench and run all 14 software lessons
+        if: matrix.track == 'S'
+        run: |
+          python -m pip install playwright==1.56.0
+          python -m playwright install chromium
+          PATH=/usr/bin:/bin ./extracted/prepare-ubuntu --check
+          python -u tests/test_r1_installed.py extracted
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r1-evidence-${{ matrix.os }}-${{ matrix.track }}
+          path: |
+            build/screenshots/
+            evidence/linux-25-task-acceptance.json
+          if-no-files-found: warn
+
+  installed-windows:
+    needs: windows
+    strategy:
+      fail-fast: false
+      matrix:
+        track: [W, S]
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: r1-windows
+          path: incoming
+      - name: Verify original bytes before first launch
+        run: |
+          $actual = (Get-FileHash "incoming/$env:WINDOWS_FILE" -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content incoming/SHA256SUMS) -cne "$actual  $env:WINDOWS_FILE") { throw 'Archive digest mismatch' }
+      - name: Exercise the EXE, portable tools and all 25 W courses with system-only PATH
+        if: matrix.track == 'W'
+        env:
+          CPPAPPLAB_CI_EXCHANGE_OUTPUT: ${{ runner.temp }}/cppapplab-ci-source-exchange
+          CPPAPPLAB_CI_NATIVE_R1_W5: '1'
+          CPPAPPLAB_CI_NATIVE_R1_W6: '1'
+          CPPAPPLAB_CI_NATIVE_R1_W7_ECHO: '1'
+          CPPAPPLAB_CI_NATIVE_R1_W7_CHAT: '1'
+          CPPAPPLAB_CI_NATIVE_R1_W8_FOUNDATION: '1'
+          CPPAPPLAB_CI_NATIVE_R1_W9: '1'
+        run: python -u tests/test_windows_native_package.py "incoming/$env:WINDOWS_FILE"
+      - name: Run all S lessons from the installed EXE with its private toolchain
+        if: matrix.track == 'S'
+        run: |
+          python -m pip install playwright==1.56.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m playwright install chromium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $dest = Join-Path $env:RUNNER_TEMP 'R1 learner'
+          Expand-Archive "incoming/$env:WINDOWS_FILE" -DestinationPath $dest
+          python -u tests/test_r1_installed.py $dest
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.track == 'S'
+        with:
+          name: r1-evidence-windows-S
+          path: build/screenshots/
+          if-no-files-found: warn
+
+  publish:
+    if: contains(github.event.head_commit.message, '[release-r1]')
+    needs: [installed-windows, installed-ubuntu]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: r1-ubuntu
+          path: checked/ubuntu
+      - uses: actions/download-artifact@v4
+        with:
+          name: r1-windows
+          path: checked/windows
+      - name: Verify this revision and publish only the two accepted archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/publish_r1.py checked

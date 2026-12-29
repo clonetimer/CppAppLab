@@ -1,73 +1,42 @@
-# CppAppLab learner package
+# CppAppLab · Ubuntu 学习包
 
-This is a relocatable, prebuilt learner distribution for Ubuntu @TARGET_UBUNTU_VERSION@ LTS x86_64, including native Ubuntu and Ubuntu @TARGET_UBUNTU_VERSION@ under WSL2.
+本包基于 Ubuntu @TARGET_UBUNTU_VERSION@ LTS x86_64 构建。基于 22.04 构建的 R1 通用包可用于 Ubuntu 22.04 和 24.04。若拿到的是 24.04 专用构建，请在 24.04 上使用。在旧系统上遇到 GLIBC 或 GLIBCXX 版本错误，请换用通用包，无需替换系统运行库。
 
-## 25 个正式任务 / 25 formal lessons
+## 首次启动
 
-The Linux package supports **all 25 registered W1-W9 tasks**. The platform executable is prebuilt; learner C++ source is compiled and checked locally with the installed Ubuntu toolchain. The package includes the course catalog, lessons, progressive hints, learner templates, fixed acceptance fixtures and separate reference baselines.
+完整解压，在含 `cppapplab` 的目录中打开终端，使用普通用户账户运行以下命令。
 
-The frozen formal course contract contains 617 checks across 25 tasks. The Windows-native W1-W4 restriction does not apply to this Linux package.
-
-## 开始学习 / Start learning
-
-For the browser workbench, from the extracted package directory run:
-
-\`\`\`bash
+```bash
 ./start-web-workbench
-\`\`\`
+```
 
-Open the printed local URL, normally http://127.0.0.1:8765/. Keep the terminal open; Ctrl+C stops the service. The server binds to 127.0.0.1 only. If the port is occupied, use \`CPPAPPLAB_WEB_PORT=8766 ./start-web-workbench\`.
+若缺少开发工具，终端会列出待装软件包。输入 `y` 后按回车，允许使用 Ubuntu 软件源安装缺项。系统可能提示输入 sudo 密码。安装完成后会复查依赖并启动工作台。直接按回车可跳过安装，已安装 Python 3 的电脑仍可打开工作台，未配置的课程可能无法编译和验收。无交互终端时默认跳过安装。
 
-For the interactive CLI learning home:
+在浏览器打开终端显示的本机地址，默认是 http://127.0.0.1:8765/ 。保持终端开启，按 Ctrl+C 停止服务。若端口被占用，可运行 `CPPAPPLAB_WEB_PORT=8766 ./start-web-workbench`。服务只监听 127.0.0.1。
 
-\`\`\`bash
-./cppapplab
-\`\`\`
+## 检查和补齐开发环境
 
-Choose **Continue learning**, or start/resume the next unlocked lesson directly:
+- `./prepare-ubuntu --check` 仅检查环境，缺少依赖时退出码为 1。
+- `./prepare-ubuntu --install` 明确同意更新软件索引并通过 apt 安装缺项。已就绪时直接退出，不会再次下载。安装失败时请检查网络、软件源和 sudo 权限，再执行同一命令。
+- `bash scripts/check_environment.sh` 可进一步编译 C++17 示例并测试 GDB。原生 Ubuntu 可忽略未检测到 WSL2 的提示。
 
-\`\`\`bash
+W1–W9 本地验收使用 GCC、Make、CMake 和 GoogleTest，调试练习用到 GDB。S2 起需要 Git，S5 起需要 Qt 6 Widgets、OpenGL 开发文件和中文字体，S7 起还需要 SQLite 驱动。打包练习使用系统 Python 3。以上依赖由配置脚本统一检查。启动命令行、查看课程和打开帮助无需先安装编译工具。
+
+## 两条课程路线
+
+- **W1–W9** 保留 25 项正式任务和 617 项固定验收。选择课程，修改工作区内的源文件后，依次构建、运行和验收。验收通过后解锁下一项任务。
+- **S1–S14** 在工作台打开“软件开发”，依次完成需求分析、工程创建、桌面开发、自动化测试、打包和独立项目。学习路线见 `course/software/ROADMAP.md`。S13 和 S14 生成的练习应用包需匹配打包时的 Ubuntu 版本。
+
+也可以用命令行查看帮助、继续学习或打开第一项任务。
+
+```bash
+./cppapplab --help
 ./cppapplab learn
 ./cppapplab learn w1.hello-world
-\`\`\`
+```
 
-After editing the task's declared source files, use the printed package commands to build, run and formally check the task. A PASS records evidence and unlocks the next task. Workspaces and progress are stored outside the extracted package, so replacing or relocating the package does not erase learner data.
+## 更换版本
 
-## System tools required for task acceptance
+解压新版本到独立目录。保留 `~/cppapplab-work/` 下的工作区和主目录中的学习记录，若手动设置过 `CPPAPPLAB_STATE_DIR`，请沿用相同位置。包内的参考实现供固定验收使用，`learn` 不会将这些文件复制到学员工作区。
 
-Install the Ubuntu packages once:
-
-\`\`\`bash
-sudo apt update
-sudo apt install -y build-essential cmake git gdb libgtest-dev python3
-\`\`\`
-
-Then run:
-
-\`\`\`bash
-bash scripts/check_environment.sh
-\`\`\`
-
-The prebuilt CppAppLab engine is included. GCC, CMake and GoogleTest are still required because the 25 lessons compile learner C++ source and execute their fixed acceptance fixtures locally. GDB is used by the environment and debugging lessons. The optional C++20/23 comparison labs retain their separately documented GCC 13 profile.
-
-## What is included
-
-- Prebuilt native Linux x86_64 CppAppLab executable and CLI
-- Local browser workbench service and static UI
-- All 25 W1-W9 task lessons, catalog entries and progressive hints
-- Learner workspace templates and platform-owned acceptance fixtures
-- Separate reference baselines required by fixed multi-stage checks
-- Environment checker, first-use guide, package identity and checksums
-
-Reference baselines are not copied into learner workspaces by the \`learn\` command. The package is relocatable and does not include the system compiler or GoogleTest.
-
-## Persistent data
-
-- Learner workspaces: \`~/cppapplab-work/\`
-- Progress and acceptance history: the user's CppAppLab state directory under the home directory (or \`CPPAPPLAB_STATE_DIR\` when explicitly set)
-
-These directories are outside the extracted package.
-
-## Package identity
-
-See \`BUILD-INFO.txt\` for the exact source commit and Ubuntu target. Verify the archive against \`SHA256SUMS\` before extraction.
+构建版本和源提交见 `BUILD-INFO.txt`。可在解压前运行 `sha256sum 文件名.tar.gz`，核对发布说明中的校验值。

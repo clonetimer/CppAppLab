@@ -5,7 +5,7 @@
 #include <string_view>
 
 TEST(CppAppLabSmokeTest, ExposesProjectVersion) {
-    EXPECT_EQ(cppapplab::version(), "0.1.0");
+    EXPECT_EQ(cppapplab::version(), "0.2.0");
 }
 
 TEST(CppAppLabSmokeTest, HelpTextContainsSupportedCommands) {

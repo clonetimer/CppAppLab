@@ -6,6 +6,7 @@ and its exact bytes/identity frozen. No fallback to pacman -S or current repo.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -13,6 +14,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import time
 from urllib.parse import quote
 from urllib.request import urlopen
 
@@ -116,15 +118,25 @@ def replay(msys: Path, baseline: Path, lock_path: Path, output: Path) -> None:
 
     with tempfile.TemporaryDirectory(prefix="cppapplab-frozen-acquisition-") as folder:
         scratch = Path(folder)
-        archives = []
-        for name, record in sorted(records.items()):
+        def fetch(item):
+            name, record = item
             archive = scratch / record["filename"]
-            download(record["url"], archive, record["bytes"])
-            verify_archive(archive, record)
             signature = archive.with_name(archive.name + ".sig")
-            download(record["url"] + ".sig", signature, 1024 * 1024)
-            archives.append(archive)
-            print(f"[PASS] Verified locked archive bytes: {name}", flush=True)
+            for attempt in range(4):
+                try:
+                    if not archive.exists():
+                        download(record["url"], archive, record["bytes"])
+                    verify_archive(archive, record)
+                    download(record["url"] + ".sig", signature, 1024 * 1024)
+                    print(f"[PASS] Verified locked archive bytes: {name}", flush=True)
+                    return archive
+                except OSError:
+                    if attempt == 3:
+                        raise
+                    time.sleep(2 ** attempt)
+
+        with ThreadPoolExecutor(max_workers=4) as workers:
+            archives = list(workers.map(fetch, sorted(records.items())))
         config = scratch / "pacman-local-only.conf"
         config.write_text(CONFIG, encoding="ascii", newline="\n")
         # Single transaction: all locked archives are explicit arguments.

@@ -34,7 +34,7 @@ case "$TARGET_UBUNTU_VERSION" in
         exit 2
         ;;
 esac
-if [[ "$ID" != "ubuntu" || "$VERSION_ID" != "$TARGET_UBUNTU_VERSION" ]]; then
+if [[ "$ID" != "ubuntu" || "$VERSION_ID" != "$TARGET_UBUNTU_VERSION" || "$(uname -m)" != x86_64 ]]; then
     echo "[FAIL] Package target $TARGET_UBUNTU_VERSION does not match build host ${PRETTY_NAME:-unknown}." >&2
     exit 2
 fi
@@ -75,6 +75,9 @@ mkdir -p "$LEARNER_ROOT/web/server" "$LEARNER_ROOT/web/ui"
 install -m 0644 "$ROOT"/web/server/*.py "$LEARNER_ROOT/web/server/"
 install -m 0644 "$ROOT"/web/ui/* "$LEARNER_ROOT/web/ui/"
 install -m 0755 "$ROOT/packaging/start-web-workbench.sh" "$LEARNER_ROOT/start-web-workbench"
+sed "s/@TARGET_UBUNTU_VERSION@/$TARGET_UBUNTU_VERSION/g" \
+    "$ROOT/packaging/prepare-ubuntu.sh" > "$LEARNER_ROOT/prepare-ubuntu"
+chmod 0755 "$LEARNER_ROOT/prepare-ubuntu"
 install -m 0644 "$ROOT/README.md" "$LEARNER_ROOT/README-REPOSITORY.md"
 install -m 0644 "$ROOT/docs/QUICKSTART.md" "$LEARNER_ROOT/docs/QUICKSTART.md"
 install -m 0644 "$ROOT/docs/ENVIRONMENT_WSL2_UBUNTU.md" "$LEARNER_ROOT/docs/ENVIRONMENT_WSL2_UBUNTU.md"
@@ -88,6 +91,7 @@ cat > "$LEARNER_ROOT/cppapplab" <<'WRAPPER'
 #!/usr/bin/env bash
 set -Eeuo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
+"$ROOT/prepare-ubuntu" --platform
 export CPPAPPLAB_DATA_DIR="$ROOT"
 export CPPAPPLAB_LAUNCH_COMMAND="$ROOT/cppapplab"
 exec "$ROOT/bin/cppapplab.bin" "$@"

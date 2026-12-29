@@ -1,7 +1,7 @@
 #include "cppapplab/app.hpp"
 
 #ifndef CPPAPPLAB_VERSION
-#define CPPAPPLAB_VERSION "0.1.0-dev"
+#define CPPAPPLAB_VERSION "0.2.0-dev"
 #endif
 
 namespace cppapplab {

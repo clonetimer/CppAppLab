@@ -9,6 +9,7 @@ on:
       - 'packaging/windows/start-native.py'
       - 'tests/test_software_track_browser.py'
       - 'tests/qt_native/**'
+      - 'tests/test_qt_desktop_native.py'
       - '.github/workflows/software-track.yml'
 
 permissions:
@@ -72,6 +73,8 @@ jobs:
       - name: Open an X11 widget and query SQLite
         if: runner.os == 'Linux'
         run: xvfb-run -a ./build/qt-probe/qt_native
+      - name: Exercise S5 to S8 Qt projects and catch broken implementations
+        run: python tests/test_qt_desktop_native.py
       - run: python -m pip install playwright==1.56.0
       - run: python -m playwright install chromium
       - name: Exercise S1 through S4 from W1 and rebuild the exported projects

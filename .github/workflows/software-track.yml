@@ -8,6 +8,7 @@ on:
       - 'web/**'
       - 'packaging/windows/start-native.py'
       - 'tests/test_software_track_browser.py'
+      - 'tests/qt_native/**'
       - '.github/workflows/software-track.yml'
 
 permissions:
@@ -24,7 +25,7 @@ jobs:
       matrix:
         os: [windows-2025, ubuntu-22.04, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -41,7 +42,7 @@ jobs:
         with:
           msystem: UCRT64
           update: true
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-qt6-base
       - name: Select native compiler
         if: runner.os == 'Windows'
         shell: pwsh
@@ -55,12 +56,22 @@ jobs:
       - run: cmake --build build --target cppapplab --parallel 2
       - name: Check S2 Git isolation, S3 interfaces and S4 storage behaviour
         run: python -m unittest discover -s web/server/tests -p "test_s[234]*.py" -v
-      - name: Render Chinese lessons on Ubuntu
+      - name: Install Qt Widgets, SQLite driver and Chinese fonts on Ubuntu
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install -y fonts-noto-cjk
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=20 -o Acquire::http::Timeout=20 update
+          sudo apt-get -o Acquire::Retries=3 install -y fonts-noto-cjk qt6-base-dev libqt6sql6-sqlite xvfb xauth
           fc-match :lang=zh-cn
+      - name: Compile native Qt and SQLite probe
+        run: |
+          cmake -S tests/qt_native -B build/qt-probe -DCMAKE_CXX_COMPILER=g++
+          cmake --build build/qt-probe --parallel 2
+      - name: Open a native Windows widget and query SQLite
+        if: runner.os == 'Windows'
+        run: ./build/qt-probe/qt_native.exe
+      - name: Open an X11 widget and query SQLite
+        if: runner.os == 'Linux'
+        run: xvfb-run -a ./build/qt-probe/qt_native
       - run: python -m pip install playwright==1.56.0
       - run: python -m playwright install chromium
       - name: Exercise S1 through S4 from W1 and rebuild the exported projects

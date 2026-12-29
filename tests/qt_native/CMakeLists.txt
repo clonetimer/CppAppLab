@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.18)
+project(CppAppLabDesktopProbe LANGUAGES CXX)
+find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets Sql)
+add_executable(qt_native main.cpp)
+target_compile_features(qt_native PRIVATE cxx_std_17)
+target_link_libraries(qt_native PRIVATE Qt6::Widgets Qt6::Sql)
